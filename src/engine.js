@@ -6,7 +6,7 @@
 (function (g) {
   'use strict';
   const DHA = (g.DHA = g.DHA || {});
-  DHA.VERSION = '0.3.2';
+  DHA.VERSION = '0.3.3';
 
   /* ------------------------------------------------------------------ */
   /* 1. Extraction de l'instantané (GET seulement)                       */

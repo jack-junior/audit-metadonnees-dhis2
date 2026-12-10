@@ -340,7 +340,11 @@
 
     /* ------------------------- rendu ------------------------- */
 
+    let lastRenderTab = null;
     function render() {
+      const oldBd = box.querySelector('.bd');
+      const keepTop = oldBd && lastRenderTab === S.tab ? oldBd.scrollTop : 0;
+      lastRenderTab = S.tab;
       let body;
       if (S.tab === 'snap') body = vSnap();
       else if (S.tab === 'rules') body = vRules();
@@ -358,6 +362,7 @@
         ${updBanner()}
         <div class="tabs">${TABS.map(([k, l]) => `<button class="tab ${S.tab === k ? 'on' : ''}" data-a="tab" data-v="${k}">${l}${k === 'find' && S.snap ? ' (' + S.findings.length.toLocaleString('fr-FR') + ')' : ''}</button>`).join('')}</div>
         <div class="bd" id="bd">${body}</div>`;
+      { const nb = box.querySelector('.bd'); if (nb && keepTop) nb.scrollTop = keepTop; }
       if (S.snap && S.tab === 'find') { drawFindSide(); drawFindings(); }
       if (S.snap && S.tab === 'dep') { drawDepRows(); drawDepMain(); }
       if (S.snap && S.tab === 'tgt') drawTgt();
