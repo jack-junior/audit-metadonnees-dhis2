@@ -42,7 +42,8 @@
   .flt{display:flex;flex-direction:column;gap:2px}
   .flt>span{font-size:11px;color:#5b6573}
   .dd{position:relative}
-  .dd>summary{list-style:none;cursor:pointer;display:inline-block}
+  .dd>summary{list-style:none;cursor:pointer;display:inline-block;background:#1d4f91;color:#fff;border:1px solid #1d4f91;border-radius:6px;padding:6px 12px;font:inherit}
+  .dd>summary:hover{background:#173f74}
   .dd>summary::-webkit-details-marker{display:none}
   .dd .menu{position:absolute;right:0;top:calc(100% + 4px);background:#fff;border:1px solid #cfd6de;border-radius:6px;padding:8px;z-index:6;min-width:250px;box-shadow:0 4px 14px rgba(0,0,0,.15);display:flex;flex-direction:column;gap:8px}
   .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0}
@@ -1075,9 +1076,9 @@
     }
 
     box.addEventListener('click', async (e) => {
+      box.querySelectorAll('details.dd[open]').forEach((d) => { if (!d.contains(e.target) || (e.target.closest('[data-a]') && e.target.closest('[data-a]').dataset.a !== 'fschem' && e.target.closest('[data-a]').tagName === 'BUTTON')) d.removeAttribute('open'); });
       const t = e.target.closest('[data-a]');
       if (!t || t.tagName === 'INPUT') return;
-      const dd = t.closest('details.dd'); if (dd && t.dataset.a !== 'fschem') dd.removeAttribute('open');
       const a = t.dataset.a;
       const v = t.dataset.v;
       if (a === 'tab') { S.tab = v; S.msg = null; S.plan.note = null; S.tgt.msg = null; render(); }

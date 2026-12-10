@@ -55,6 +55,12 @@ const snap = { meta: { tool: 'x', toolVersion: '0.1.0', takenAt: new Date().toIS
   box.querySelector('button[data-a="csv"]').click();
   assert.ok(downloads.some((d) => d.name && d.name.startsWith('constats_dhis2_')), 'export CSV déclenché');
 
+  // liste des règles : afficher puis masquer
+  { const b1 = () => box.querySelector('button[data-a="fside"]');
+    const s0 = ctl.state.f.side;
+    b1().click(); assert.strictEqual(ctl.state.f.side, !s0, 'liste des règles bascule (1)');
+    b1().click(); assert.strictEqual(ctl.state.f.side, s0, 'liste des règles bascule (2)');
+    b1().click(); b1().click(); }
   // export HTML des constats
   const nDl = downloads.length;
   box.querySelector('button[data-a="frpt"]').click();
