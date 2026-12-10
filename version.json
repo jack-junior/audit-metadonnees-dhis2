@@ -1,9 +1,10 @@
 {
-  "version": "0.3.1",
+  "version": "0.3.0",
   "date": "2026-12-10",
   "download": "https://github.com/jack-junior/audit-metadonnees-dhis2/releases/latest",
   "notes": [
-    "Essai de la détection des mises à jour",
-    "Version initiale publiée sur GitHub"
+    "Version initiale publiée sur GitHub",
+    "Recherche globale, groupes d'indicateurs dans les dépendances, rapport HTML des constats avec schémas",
+    "Compatible avec DHIS2 2.41 (lecture robuste des éléments vides)"
   ]
 }
