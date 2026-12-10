@@ -58,6 +58,7 @@
   .moyenne{background:#fff1cc;color:#7a4f00}
   .info{background:#eceff3;color:#3d4753}
   .warn{background:#fff8e1;border:1px solid #f0d98a;border-radius:6px;padding:8px 10px;margin:8px 0}
+  tr.cdiff th,tr.cdiff td{background:#fff8e1}
   .err{background:#fdecea;border:1px solid #f1b5ae;border-radius:6px;padding:8px 10px;margin:8px 0}
   .ok{background:#eaf5ec;border:1px solid #b6dcbd;border-radius:6px;padding:8px 10px;margin:8px 0}
   .chips{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
@@ -118,7 +119,7 @@
   const SEV_LABEL = { haute: 'haute', moyenne: 'moyenne', info: 'info' };
   const PAGE = 100;
   const DPAGE = 80;
-  const TABS = [['snap', 'Instantané'], ['rules', 'Règles'], ['find', 'Constats'], ['srch', 'Recherche'], ['dep', 'Dépendances'], ['tgt', 'Liste ciblée'], ['plan', 'Plan'], ['diff', 'Comparer'], ['help', 'Aide']];
+  const TABS = [['snap', 'Instantané'], ['rules', 'Règles'], ['find', 'Constats'], ['srch', 'Recherche'], ['dep', 'Dépendances'], ['cmp', 'Comparer'], ['tgt', 'Liste ciblée'], ['plan', 'Plan'], ['diff', 'Avant / après'], ['help', 'Aide']];
   const KEY = 'dha_settings_v1';
   const NKEY = 'dha_notes_v1';
   const TKEY = 'dha_target_v1';
@@ -165,7 +166,7 @@
 
   const LABELS = {
     indicators: 'Indicateurs', indicatorGroups: "Groupes d'indicateurs", indicatorTypes: "Types d'indicateurs", dataElements: 'Éléments de données', dataElementGroups: "Groupes d'éléments de données", dataSets: 'Formulaires',
-    visualizations: 'Visualisations', maps: 'Cartes', eventVisualizations: "Visualisations d'événements", dashboards: 'Tableaux de bord', validationRules: 'Règles de validation',
+    visualizations: 'Visualisations', maps: 'Cartes', eventVisualizations: "Visualisations d'événements", dashboards: 'Tableaux de bord', validationRules: 'Règles de validation', organisationUnitLevels: "Niveaux d'unités d'organisation",
     predictors: 'Prédicteurs', organisationUnitGroups: "Groupes d'unités d'organisation", categories: 'Catégories', programs: 'Programmes', programIndicators: 'Indicateurs de programme', constants: 'Constantes',
   };
 
@@ -259,7 +260,7 @@
       f: { schemas: true, sev: '', rule: '', type: '', dec: '', q: '', page: 0, side: false, hideZero: true },
       dep: { kind: 'indicators', q: '', grp: '', use: '', sort: 'nom', page: 0, sel: null, hist: [], collapsed: false, sub: 'schema', exp: {} },
       tgt: { ids: [], rows: null, use: '', q: '', msg: null }, notes: {}, plan: { sim: null, note: null }, diffNote: null,
-      srch: { q: '', type: '', page: 0 },
+      srch: { q: '', type: '', page: 0 }, cmp: { a: '', b: '', res: null, err: null },
       prev: null, diff: null, dtype: 'indicators', busy: false, prog: '', msg: null,
     };
 
@@ -271,12 +272,30 @@
 
     async function saveSettings() { await store.set(KEY, S.settings); }
 
+    function mergeValueFindings() {
+      (S.settings.customRules || []).forEach((r) => {
+        const res = r.type === 'valeurs' && r.actif !== false && S.valRes[r.id];
+        if (!res || res.sig !== valSig(r)) return;
+        const fl = DHA.valueFindings(r, res);
+        S.findings = S.findings.concat(fl);
+        S.stats.push({ id: r.id, nom: r.nom || 'Règle de valeurs', gravite: r.gravite || 'info', n: res.n, custom: true });
+      });
+      S.findings.sort((a, b) => DHA.SEV_ORDER[a.sev] - DHA.SEV_ORDER[b.sev] || a.rule.localeCompare(b.rule) || String(a.name).localeCompare(String(b.name), 'fr', { numeric: true }));
+    }
+    const valSig = (r) => [r.gauche, r.op, r.droite, r.periodes, r.ou].join('\u0001');
+    async function evalVal(r) {
+      const res = await DHA.evalValueRule(opt.api, r);
+      res.sig = valSig(r);
+      return res;
+    }
+
     function run() {
       if (!S.snap) return;
       const r = DHA.analyze(S.snap, S.settings);
       S.findings = r.findings;
       S.stats = r.stats;
       S.idx = r.idx;
+      mergeValueFindings();
       S.f = { sev: '', rule: '', type: '', dec: '', q: '', page: 0, side: S.f.side, hideZero: S.f.hideZero };
       S.dep.sel = null; S.dep.hist = []; S.dep.exp = {}; S.plan.sim = null; S.diffNote = null; S.tgt.rows = null;
       S.diff = S.prev ? DHA.diff(S.prev, S.snap) : null;
@@ -327,7 +346,7 @@
       else if (S.tab === 'rules') body = vRules();
       else if (S.tab === 'help') body = vHelp();
       else if (!S.snap) body = vNoSnap();
-      else body = S.tab === 'find' ? vFind() : S.tab === 'plan' ? vPlan() : S.tab === 'tgt' ? vTgt() : S.tab === 'srch' ? vSrch() : S.tab === 'dep' ? vDep() : vDiff();
+      else body = S.tab === 'find' ? vFind() : S.tab === 'plan' ? vPlan() : S.tab === 'tgt' ? vTgt() : S.tab === 'srch' ? vSrch() : S.tab === 'cmp' ? vCmp() : S.tab === 'dep' ? vDep() : vDiff();
       box.innerHTML = `
         <div class="hd">
           ${DHA.logo(26)}
@@ -343,6 +362,7 @@
       if (S.snap && S.tab === 'dep') { drawDepRows(); drawDepMain(); }
       if (S.snap && S.tab === 'tgt') drawTgt();
       if (S.snap && S.tab === 'srch') drawSrch();
+      if (S.snap && S.tab === 'cmp') drawCmp();
     }
 
     /* ----- mises à jour de l'extension ----- */
@@ -353,7 +373,7 @@
       if (!i || S.updHidden) return '';
       const notes = Array.isArray(i.notes) && i.notes.length ? `<ul class="l" style="margin:4px 0 0">${i.notes.slice(0, 6).map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : '';
       const link = i.download && /^https:\/\//.test(i.download) ? `<a class="b p" href="${esc(i.download)}" target="_blank" rel="noopener">Télécharger la nouvelle version</a>` : '';
-      return `<div class="warn" style="margin:8px 12px"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span><b>Une nouvelle version de l'outil est disponible</b> (${esc(i.version)}, installée : ${esc(DHA.VERSION)}).</span><span class="sp"></span>${link}<button class="b" data-a="updhide">Plus tard</button></div>${notes}<div class="small muted" style="margin-top:4px">Pour l'installer : remplacer le dossier de l'extension par la nouvelle version, puis recharger l'extension dans chrome://extensions.</div></div>`;
+      return `<div class="warn" style="margin:8px 12px"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span><b>Une nouvelle version de l'outil est disponible</b> (${esc(i.version)}, installée : ${esc(DHA.VERSION)}).</span><span class="sp"></span>${link}<button class="b" data-a="updhide">Plus tard</button></div>${notes}<div class="small" style="margin-top:6px"><b>Pour mettre à jour</b> (compter une minute) :<ol class="l" style="margin:2px 0 0 18px;padding:0"><li>Télécharger le fichier zip de la nouvelle version (bouton ci-dessus) et l'extraire.</li><li>Copier tout son contenu dans le dossier actuel de l'extension, en remplaçant les fichiers existants. Ne pas changer ce dossier de place, sinon vos règles enregistrées ne seront plus retrouvées.</li><li>Ouvrir <span class="mono">chrome://extensions</span> et cliquer sur l'icône d'actualisation de la carte « Audit des métadonnées DHIS2 ».</li><li>Actualiser la page DHIS2.</li></ol></div></div>`;
     }
     if (opt.checkUpdate) {
       opt.checkUpdate().then((i) => { if (i && i.version && verGt(i.version, DHA.VERSION)) { S.upd = i; render(); } }).catch(() => {});
@@ -384,7 +404,7 @@
         <div class="card">
           <h2>Lecture de l'instance</h2>
           ${opt.api
-            ? `<p class="muted">Récupère la configuration de DHIS2 : indicateurs, éléments de données, groupes, formulaires, visualisations, cartes et tableaux de bord. Les valeurs de santé ne sont pas lues. L'opération prend quelques minutes.</p>
+            ? `<p class="muted">Récupère la configuration de DHIS2 : indicateurs, éléments de données, groupes, formulaires, visualisations, cartes et tableaux de bord. Les valeurs de santé ne sont lues que si vous évaluez une règle de valeurs (onglet Règles). L'opération prend quelques minutes.</p>
                <div class="row"><button class="b p" data-a="extract" ${S.busy ? 'disabled' : ''}>${S.busy ? 'Lecture en cours' : 'Lire DHIS2 maintenant'}</button><span id="prog" class="muted">${esc(S.prog)}</span></div>`
             : '<p class="muted">Cette page analyse un fichier d\'instantané enregistré avec l\'extension.</p>'}
         </div>
@@ -609,7 +629,26 @@
         .k{display:flex;gap:12px;flex-wrap:wrap;margin:14px 0}.k div{border:1px solid #e1e5e9;border-radius:6px;padding:8px 14px}.k b{display:block;font-size:20px}
         @media print{.w{max-width:none;padding:0}section{page-break-before:auto}}
       details{margin:6px 0}summary{cursor:pointer;color:#1d4f91}.rh{margin:26px 0 4px}.fl td{font-size:13px}
+      .fb{position:sticky;top:0;z-index:5;background:#fff;border:1px solid #d0d7de;border-radius:8px;padding:8px 12px;margin:14px 0;display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;box-shadow:0 2px 6px rgba(0,0,0,.06)}
+      .fb label{display:flex;flex-direction:column;font-size:11px;color:#57606a;gap:2px}.fb input,.fb select{font:13px system-ui,Arial,sans-serif;padding:4px 6px;border:1px solid #c5cdd5;border-radius:5px}.fb input[type=number]{width:70px}.fb input[type=search]{width:200px}
+      .fb button,.sv{font:13px system-ui,Arial,sans-serif;border:1px solid #1d4f91;background:#fff;color:#1d4f91;border-radius:5px;padding:4px 10px;cursor:pointer}.fb button:hover,.sv:hover{background:#eef4fb}
+      .fc{font-size:12px;color:#57606a;margin-left:auto}
+      .mdl{position:fixed;inset:0;background:rgba(15,23,42,.62);z-index:50;display:flex;align-items:center;justify-content:center}.mdl[hidden]{display:none}
+      .mb{background:#fff;border-radius:10px;width:96vw;height:92vh;display:flex;flex-direction:column;box-shadow:0 10px 40px rgba(0,0,0,.35)}
+      .mh{display:flex;gap:8px;align-items:center;padding:10px 14px;border-bottom:1px solid #e1e5e9}.mh b{flex:1;font-size:15px}
+      .mc{flex:1;overflow:auto;padding:12px}.mc svg{height:auto}
+      @media print{.fb,.sv,.mdl{display:none!important}}
     `;
+    const REPORT_MODAL = '<div class="mdl" id="mdl" hidden><div class="mb"><div class="mh"><b id="mt"></b><button class="sv" id="mz-">Zoom -</button><button class="sv" id="mz+">Zoom +</button><button class="sv" id="mx">Fermer (Échap)</button></div><div class="mc" id="mc"></div></div></div>';
+    /* script commun des rapports : fenêtre agrandie pour les schémas */
+    const REPORT_JS_MODAL = `
+      var mdl=document.getElementById('mdl'),mc=document.getElementById('mc'),zoom=100;
+      function setZ(z){zoom=Math.max(50,Math.min(400,z));var s=mc.querySelector('svg');if(s){s.style.width=zoom+'%';s.style.maxWidth='none'}}
+      function openS(id,title){var tp=document.getElementById(id);mc.innerHTML='';mc.appendChild(tp.content.cloneNode(true));document.getElementById('mt').textContent=title||'';zoom=100;setZ(100);mdl.hidden=false;mc.scrollTop=0}
+      function closeS(){mdl.hidden=true;mc.innerHTML=''}
+      document.addEventListener('click',function(e){var b=e.target.closest('.sv[data-s]');if(b){openS(b.dataset.s,b.dataset.t);return}if(e.target===mdl||e.target.id==='mx')closeS();if(e.target.id==='mz+')setZ(zoom+25);if(e.target.id==='mz-')setZ(zoom-25)});
+      document.addEventListener('keydown',function(e){if(e.key==='Escape')closeS()});`;
+
 
     function buildReport(rows, title) {
       const m = (S.snap && S.snap.meta) || {};
@@ -620,7 +659,7 @@
         const anchor = 'i' + i;
         const st = tgtStatus(r);
         const cls = st === 'Introuvable' ? 'haute' : st === 'À rediriger' ? 'moyenne' : 'info';
-        sumRows.push(`<tr><td><a href="#${anchor}">${esc(r.name || r.id)}</a><div class="mono">${esc(r.id)}</div></td><td><span class="badge ${cls}">${st}</span></td><td class="n">${r.direct.length}</td><td class="n">${r.indirect.length}</td><td class="s">${esc(r.dashboards.join(' ; '))}</td></tr>`);
+        sumRows.push(`<tr class="ir" data-st="${st}" data-dep="${r.direct.length}" data-id="${anchor}"><td><a href="#${anchor}">${esc(r.name || r.id)}</a><div class="mono">${esc(r.id)}</div></td><td><span class="badge ${cls}">${st}</span></td><td class="n">${r.direct.length}</td><td class="n">${r.indirect.length}</td><td class="s">${esc(r.dashboards.join(' ; '))}</td></tr>`);
         if (!r.found) { sec.push(`<section id="${anchor}"><h2>${esc(r.id)} <span class="badge haute">Introuvable</span></h2><p class="m">Cet identifiant n'existe pas dans l'instantané.</p></section>`); return; }
         const nb = DHA.neighbors(S.snap, S.idx, r.id);
         const rec = S.idx.byId.get(r.id);
@@ -632,12 +671,12 @@
           legend = `<div class="lg">${d.types.map((x) => `<span><i style="background:${TYPE_COLOR[x] || '#667085'}"></i>${esc(x)}</span>`).join('')}</div>`;
         }
         const list = (arr, withVia) => (arr.length ? `<ul>${arr.map((u) => `<li>${esc(u.name)} <span class="m">${esc(u.t)}${withVia && u.via ? ' · via ' + esc(u.via) : ''}</span>${u.dashboards.length ? `<div class="m">dans : ${esc(u.dashboards.join(' ; '))}</div>` : ''}</li>`).join('')}</ul>` : '<p class="m">Aucun.</p>');
-        sec.push(`<section id="${anchor}">
+        sec.push(`<section id="${anchor}" class="is" data-st="${st}" data-dep="${r.direct.length}">
           <h2>${esc(r.name)} <span class="badge ${cls}">${st}</span></h2>
           <div class="mono">${esc(r.type)} · ${esc(r.id)}${o.code ? ' · code ' + esc(o.code) : ''}</div>
           ${r.groups.length ? `<div class="m">Groupes : ${esc(r.groups.join(' ; '))}</div>` : ''}
           ${rec.type === 'indicators' ? `<div class="f"><b>Numérateur</b> ${esc(o.numerator)}<br><b>Dénominateur</b> ${esc(o.denominator)}</div>` : ''}
-          <div class="diag">${svg}</div>${legend}
+          ${svg ? (() => { const id = 's' + i; return `<button class="sv" data-s="${id}" data-t="${esc(r.name)}">Voir le schéma en grand</button><template id="${id}">${svg}</template>`; })() : ''}${legend}
           <h3>Dépendants directs (${r.direct.length})</h3>${list(r.direct, false)}
           ${r.indirect.length ? `<h3>Dépendants indirects (${r.indirect.length})</h3>${list(r.indirect, true)}` : ''}
         </section>`);
@@ -647,10 +686,24 @@
         <h1>${esc(title)}</h1>
         <div class="m">Rapport établi le ${esc(when)} à partir d'un instantané de la configuration DHIS2 du ${esc(m.takenAt ? new Date(m.takenAt).toLocaleString('fr-FR') : 'date inconnue')}${m.dhis2Version ? ' (DHIS2 ' + esc(m.dhis2Version) + ')' : ''}. Lecture seule : aucune donnée n'a été modifiée.</div>
         <div class="k"><div><b>${rows.length}</b>indicateur(s)</div><div><b>${rows.reduce((a, r) => a + r.direct.length, 0)}</b>dépendants directs</div><div><b>${rows.reduce((a, r) => a + r.indirect.length, 0)}</b>dépendants indirects</div><div><b>${dash.size}</b>tableaux de bord concernés</div></div>
+        <div class="fb">
+          <label>Statut<select id="fst"><option value="">Tous</option><option>À rediriger</option><option>Sans dépendant</option><option>Introuvable</option></select></label>
+          <label>Dépendants directs, min<input type="number" id="fmin" min="0" placeholder="0"></label>
+          <label>max<input type="number" id="fmax" min="0" placeholder="illimité"></label>
+          <label>Recherche<input type="search" id="ftxt" placeholder="nom ou identifiant"></label>
+          <button id="freset">Réinitialiser</button><span class="fc" id="fcount"></span>
+        </div>
         <table><thead><tr><th>Indicateur</th><th>Statut</th><th class="n">Directs</th><th class="n">Indirects</th><th>Tableaux de bord</th></tr></thead><tbody>${sumRows.join('')}</tbody></table>
         ${sec.join('')}
         <p class="m" style="margin-top:32px">Les usages hors DHIS2 (Superset, applications tierces, rapports) ne sont pas visibles dans ce rapport.</p>
-      </div></body></html>`;
+      </div>${REPORT_MODAL}<script>${REPORT_JS_MODAL}
+      (function(){var g=function(i){return document.getElementById(i)},ir=[].slice.call(document.querySelectorAll('tr.ir')),is=[].slice.call(document.querySelectorAll('section.is'));
+        function ap(){var st=g('fst').value,mn=g('fmin').value===''?null:+g('fmin').value,mx=g('fmax').value===''?null:+g('fmax').value,q=g('ftxt').value.trim().toLowerCase(),n=0;
+          ir.forEach(function(r){var d=+r.dataset.dep,ok=(!st||r.dataset.st===st)&&(mn===null||d>=mn)&&(mx===null||d<=mx)&&(!q||r.textContent.toLowerCase().indexOf(q)>=0);r.style.display=ok?'':'none';if(ok)n++;var s=document.getElementById(r.dataset.id);if(s)s.style.display=ok?'':'none'});
+          g('fcount').textContent=n+' indicateur(s) affiché(s) sur '+ir.length}
+        ['fst','fmin','fmax','ftxt'].forEach(function(i){g(i).addEventListener('input',ap)});
+        g('freset').addEventListener('click',function(){['fst','fmin','fmax','ftxt'].forEach(function(i){g(i).value=''});ap()});ap()})();
+      </script></body></html>`;
     }
 
 
@@ -663,6 +716,7 @@
       fl.forEach((f) => (byRule.get(f.rule) || byRule.set(f.rule, []).get(f.rule)).push(f));
       const nObj = new Set(fl.filter((f) => f.type === 'indicateur' || f.type === 'élément de données').map((f) => f.id)).size;
       const withSchema = opts.schemas === undefined ? nObj <= 300 : !!opts.schemas;
+      let svgN = 0;
       const cache = new Map();
       const depsOf = (id) => { if (!cache.has(id)) cache.set(id, DHA.targetDeps(S.idx, [id])[0]); return cache.get(id); };
       const sevN = { haute: 0, moyenne: 0, info: 0 };
@@ -671,7 +725,7 @@
         const r = DHA.RULES.find((x) => x.id === rid) || (S.stats.find((s) => s.id === rid) && { id: rid, nom: S.stats.find((s) => s.id === rid).nom, gravite: S.stats.find((s) => s.id === rid).gravite, description: '' }) || { id: rid, nom: arr[0].ruleName, gravite: arr[0].sev, description: '' };
         const rows = arr.map((f) => {
           const n = S.notes[nkey(f)] || {};
-          let dep = '';
+          let dep = '', depN = 0;
           if (f.type === 'indicateur' || f.type === 'élément de données') {
             const d = depsOf(f.id);
             if (d && d.found) {
@@ -681,25 +735,50 @@
                 svg = diagram(nb, {}, { all: true }).svg.replace(/ style="[^"]*"/, ' style="max-width:100%;height:auto"').replace(/ data-a="[^"]*"| data-v="[^"]*"/g, '').replace(/ style="cursor:pointer"/g, '');
               }
               const li = (a, via) => a.map((u) => `<li>${esc(u.name)} <span class="m">${esc(u.t)}${via && u.via ? ' · via ' + esc(u.via) : ''}</span>${u.dashboards.length ? `<div class="m">dans : ${esc(u.dashboards.join(' ; '))}</div>` : ''}</li>`).join('');
+              depN = d.direct.length;
               dep = d.direct.length || d.indirect.length
-                ? `<details><summary>${d.direct.length} direct(s)${d.indirect.length ? ', ' + d.indirect.length + ' indirect(s)' : ''}</summary>${svg ? `<div class="diag">${svg}</div>` : ''}<ul>${li(d.direct, false)}</ul>${d.indirect.length ? `<div class="m">Indirects</div><ul>${li(d.indirect, true)}</ul>` : ''}</details>`
+                ? `<details><summary>${d.direct.length} direct(s)${d.indirect.length ? ', ' + d.indirect.length + ' indirect(s)' : ''}</summary>${svg ? (() => { const id = 's' + (++svgN); return `<button class="sv" data-s="${id}" data-t="${esc(f.name)}">Voir le schéma en grand</button><template id="${id}">${svg}</template>`; })() : ''}<ul>${li(d.direct, false)}</ul>${d.indirect.length ? `<div class="m">Indirects</div><ul>${li(d.indirect, true)}</ul>` : ''}</details>`
                 : '<span class="m">Aucun dépendant</span>';
             }
           }
-          return `<tr><td>${esc(f.name)}<div class="mono">${esc(f.type)} · ${esc(f.id)}</div></td><td>${esc(f.msg)}${f.hint ? `<div class="m">${esc(f.hint)}</div>` : ''}</td><td>${f.grp ? esc(f.grpLabel) + `<div class="m">${f.grpSize} objets</div>` : ''}</td><td>${dep}</td><td>${n.d ? `<b>${esc(DEC_LABEL[n.d])}</b>` : ''}${n.t ? `<div class="m">${esc(n.t)}</div>` : ''}</td></tr>`;
+          return `<tr class="fr" data-sev="${f.sev}" data-dep="${depN}" data-rule="${esc(rid)}" data-txt="${esc((f.name + ' ' + f.msg + ' ' + f.id).toLowerCase())}"><td>${esc(f.name)}<div class="mono">${esc(f.type)} · ${esc(f.id)}</div></td><td>${esc(f.msg)}${f.hint ? `<div class="m">${esc(f.hint)}</div>` : ''}</td><td>${f.grp ? esc(f.grpLabel) + `<div class="m">${f.grpSize} objets</div>` : ''}</td><td>${dep}</td><td>${n.d ? `<b>${esc(DEC_LABEL[n.d])}</b>` : ''}${n.t ? `<div class="m">${esc(n.t)}</div>` : ''}</td></tr>`;
         }).join('');
-        return `<h2 class="rh" id="r${esc(rid)}">${esc(rid)} · ${esc(r.nom)} <span class="badge ${r.gravite}">${r.gravite}</span></h2>${r.description ? `<p class="m" style="margin:0 0 6px">${esc(r.description)}</p>` : ''}<div class="m">${arr.length} constat(s)</div><table class="fl"><thead><tr><th>Objet</th><th>Constat</th><th>Groupe de doublons</th><th>Dépendances</th><th>Décision</th></tr></thead><tbody>${rows}</tbody></table>`;
+        return `<div class="rs" data-rule="${esc(rid)}"><h2 class="rh" id="r${esc(rid)}">${esc(rid)} · ${esc(r.nom)} <span class="badge ${r.gravite}">${r.gravite}</span></h2>${r.description ? `<p class="m" style="margin:0 0 6px">${esc(r.description)}</p>` : ''}<div class="m cnt">${arr.length} constat(s)</div><table class="fl"><thead><tr><th>Objet</th><th>Constat</th><th>Groupe de doublons</th><th>Dépendances</th><th>Décision</th></tr></thead><tbody>${rows}</tbody></table></div>`;
       }).join('');
-      const toc = [...byRule.entries()].map(([rid, arr]) => `<tr><td><a href="#r${esc(rid)}">${esc(rid)}</a></td><td>${esc(arr[0].ruleName)}</td><td><span class="badge ${arr[0].sev}">${arr[0].sev}</span></td><td class="n">${arr.length}</td></tr>`).join('');
+      const toc = [...byRule.entries()].map(([rid, arr]) => `<tr class="tr" data-rule="${esc(rid)}"><td><a href="#r${esc(rid)}">${esc(rid)}</a></td><td>${esc(arr[0].ruleName)}</td><td><span class="badge ${arr[0].sev}">${arr[0].sev}</span></td><td class="n">${arr.length}</td></tr>`).join('');
+      const ruleOpts = [...byRule.entries()].map(([rid, arr]) => `<option value="${esc(rid)}">${esc(rid)} · ${esc(arr[0].ruleName)}</option>`).join('');
+      const filterBar = `<div class="fb" id="fb">
+        <label>Gravité<select id="fsev"><option value="">Toutes</option><option value="haute">Haute</option><option value="moyenne">Moyenne</option><option value="info">Info</option></select></label>
+        <label>Règle<select id="frule"><option value="">Toutes</option>${ruleOpts}</select></label>
+        <label>Dépendants directs, min<input type="number" id="fmin" min="0" placeholder="0"></label>
+        <label>max<input type="number" id="fmax" min="0" placeholder="illimité"></label>
+        <label>Recherche<input type="search" id="ftxt" placeholder="nom, message, identifiant"></label>
+        <button id="freset">Réinitialiser</button>
+        <span class="fc" id="fcount"></span>
+      </div>`;
+      const filterJs = `(function(){
+        var rows=[].slice.call(document.querySelectorAll('tr.fr')),secs=[].slice.call(document.querySelectorAll('.rs')),toc=[].slice.call(document.querySelectorAll('tr.tr'));
+        var g=function(i){return document.getElementById(i)};
+        function ap(){
+          var sev=g('fsev').value,rule=g('frule').value,mn=g('fmin').value===''?null:+g('fmin').value,mx=g('fmax').value===''?null:+g('fmax').value,q=g('ftxt').value.trim().toLowerCase(),tot=0,cnt={};
+          rows.forEach(function(r){var d=+r.dataset.dep;var ok=(!sev||r.dataset.sev===sev)&&(!rule||r.dataset.rule===rule)&&(mn===null||d>=mn)&&(mx===null||d<=mx)&&(!q||r.dataset.txt.indexOf(q)>=0);r.style.display=ok?'':'none';if(ok){tot++;cnt[r.dataset.rule]=(cnt[r.dataset.rule]||0)+1}});
+          secs.forEach(function(s){var n=cnt[s.dataset.rule]||0;s.style.display=n?'':'none';var c=s.querySelector('.cnt');if(c)c.textContent=n+' constat(s) affiché(s)'});
+          toc.forEach(function(t){var n=cnt[t.dataset.rule]||0;t.style.display=n?'':'none'});
+          g('fcount').textContent=tot+' constat(s) affiché(s) sur '+rows.length}
+        ['fsev','frule','fmin','fmax','ftxt'].forEach(function(i){g(i).addEventListener('input',ap)});
+        g('freset').addEventListener('click',function(){['fsev','frule','fmin','fmax','ftxt'].forEach(function(i){g(i).value=''});ap()});
+        ap();
+      })();`;
       return `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${REPORT_CSS}</style></head><body><div class="w">
         <h1>${esc(title)}</h1>
         <div class="m">Rapport établi le ${esc(when)} à partir d'un instantané de la configuration DHIS2 du ${esc(m.takenAt ? new Date(m.takenAt).toLocaleString('fr-FR') : 'date inconnue')}${m.dhis2Version ? ' (DHIS2 ' + esc(m.dhis2Version) + ')' : ''}. Lecture seule : aucune donnée n'a été modifiée.</div>
         <div class="k"><div><b>${fl.length}</b>constat(s)</div><div><b>${sevN.haute}</b>gravité haute</div><div><b>${sevN.moyenne}</b>gravité moyenne</div><div><b>${sevN.info}</b>info</div></div>
+        ${filterBar}
         <table><thead><tr><th>Règle</th><th>Intitulé</th><th>Gravité</th><th class="n">Constats</th></tr></thead><tbody>${toc}</tbody></table>
         ${sections || '<p class="m">Aucun constat pour ce filtre.</p>'}
         ${withSchema ? '' : '<p class="m">Les schémas ne sont pas inclus dans ce rapport, seules les listes de dépendants le sont.</p>'}
         <p class="m" style="margin-top:32px">Les usages hors DHIS2 (Superset, applications tierces, rapports) ne sont pas visibles dans ce rapport.</p>
-      </div></body></html>`;
+      </div>${REPORT_MODAL}<script>${REPORT_JS_MODAL}${filterJs}</script></body></html>`;
     }
 
     /* ----- liste ciblée : dépendances d'une liste d'indicateurs fournie ----- */
@@ -840,9 +919,92 @@
       const slice = rows.slice(S.srch.page * PS, (S.srch.page + 1) * PS);
       $('#scount').textContent = S.srch.q.trim() ? `${rows.length.toLocaleString('fr-FR')} résultat(s)` : `${rows.length.toLocaleString('fr-FR')} objet(s) au total. Saisir un mot pour filtrer.`;
       $('#stable').innerHTML = rows.length
-        ? `<table class="t"><thead><tr><th>Type</th><th>Nom</th><th>Identifiant</th><th>Code</th><th>Groupes / contenu</th><th></th></tr></thead><tbody>${slice.map((r) => `<tr><td class="small">${esc(r.label)}</td><td>${esc(r.name)}</td><td class="mono">${esc(r.id)}</td><td class="small">${esc(r.code)}</td><td class="small">${esc(r.extra)}</td><td>${r.k === 'indicators' || r.k === 'dataElements' ? `<button class="b" data-a="tgtgo" data-v="${esc(r.id)}">Schéma</button>` : ''}</td></tr>`).join('')}</tbody></table>`
+        ? `<table class="t"><thead><tr><th>Type</th><th>Nom</th><th>Identifiant</th><th>Code</th><th>Groupes / contenu</th><th></th></tr></thead><tbody>${slice.map((r) => `<tr><td class="small">${esc(r.label)}</td><td>${esc(r.name)}</td><td class="mono">${esc(r.id)}</td><td class="small">${esc(r.code)}</td><td class="small">${esc(r.extra)}</td><td style="white-space:nowrap">${r.k === 'indicators' || r.k === 'dataElements' ? `<button class="b" data-a="tgtgo" data-v="${esc(r.id)}">Schéma</button> <button class="b" data-a="cmpset" data-v="a|${esc(r.id)}" title="Utiliser comme objet A dans Comparer">A</button> <button class="b" data-a="cmpset" data-v="b|${esc(r.id)}" title="Utiliser comme objet B dans Comparer">B</button>` : ''}</td></tr>`).join('')}</tbody></table>`
         : '<p class="muted">Aucun résultat.</p>';
       $('#spager').innerHTML = pages > 1 ? `<button class="b" data-a="spg" data-v="-1" ${S.srch.page === 0 ? 'disabled' : ''}>Précédent</button><span class="small muted">Page ${S.srch.page + 1} / ${pages}</span><button class="b" data-a="spg" data-v="1" ${S.srch.page >= pages - 1 ? 'disabled' : ''}>Suivant</button><button class="b" data-a="scsv" style="margin-left:auto">Exporter (CSV)</button>` : `<button class="b" data-a="scsv" style="margin-left:auto">Exporter (CSV)</button>`;
+    }
+
+    /* ----- comparaison de deux objets d'un même instantané ----- */
+    function cmpResolve(txt) {
+      const q = String(txt || '').trim();
+      if (!q) return { err: 'Renseignez les deux objets.' };
+      const byId = S.idx.byId.get(q);
+      if (byId) return { id: q };
+      const fq = fold(q);
+      const pool = [];
+      ['indicators', 'dataElements'].forEach((k) => (S.snap.data[k] || []).forEach((o) => pool.push(o)));
+      const exact = pool.filter((o) => fold(o.name) === fq);
+      if (exact.length === 1) return { id: exact[0].id };
+      const part = exact.length ? exact : pool.filter((o) => fold(o.name).includes(fq));
+      if (part.length === 1) return { id: part[0].id };
+      return { err: part.length ? `« ${q} » correspond à ${part.length} objets : précisez le nom ou saisissez l'identifiant (voir les suggestions).` : `« ${q} » est introuvable (indicateurs et éléments de données).` };
+    }
+    function cmpSuggest(which) {
+      const el = $('#sug' + which);
+      if (!el) return;
+      const q = fold(S.cmp[which.toLowerCase()].trim());
+      if (q.length < 2 || S.idx.byId.has(S.cmp[which.toLowerCase()].trim())) { el.innerHTML = ''; return; }
+      const out = [];
+      for (const k of ['indicators', 'dataElements']) {
+        for (const o of S.snap.data[k] || []) { if (fold(o.name + ' ' + o.id).includes(q)) { out.push({ o, k }); if (out.length >= 8) break; } }
+        if (out.length >= 8) break;
+      }
+      el.innerHTML = out.map(({ o, k }) => `<button class="b" style="display:block;width:100%;text-align:left;margin:2px 0" data-a="cmppick" data-v="${which}|${esc(o.id)}">${esc(o.name)} <span class="muted small">${k === 'indicators' ? 'indicateur' : 'élément'} · ${esc(o.id)}</span></button>`).join('');
+    }
+    function vCmp() {
+      return `
+        <div class="card">
+          <h2>Comparer deux objets</h2>
+          <p class="small muted">Compare deux indicateurs ou deux éléments de données de l'instantané chargé, champ par champ, avec leurs dépendances. Rien n'est relu dans DHIS2.</p>
+          <div class="row" style="align-items:flex-start">
+            <div style="flex:1;min-width:280px"><label class="small">Objet A</label><input type="text" id="cmpa" data-f="cmpa" placeholder="Identifiant ou nom" value="${esc(S.cmp.a)}" style="width:100%"><div id="sugA"></div></div>
+            <div style="flex:1;min-width:280px"><label class="small">Objet B</label><input type="text" id="cmpb" data-f="cmpb" placeholder="Identifiant ou nom" value="${esc(S.cmp.b)}" style="width:100%"><div id="sugB"></div></div>
+            <div style="align-self:flex-end"><button class="b p" data-a="cmprun">Comparer</button></div>
+          </div>
+          ${S.cmp.err ? `<div class="err">${esc(S.cmp.err)}</div>` : ''}
+        </div>
+        <div id="cres"></div>`;
+    }
+    function cmpDepsList(arr) {
+      return arr.length ? `<ul class="l">${arr.map((u) => `<li>${esc(u.name)} <span class="muted small">${esc(u.t)}</span></li>`).join('')}</ul>` : '<div class="muted small">Aucun</div>';
+    }
+    function drawCmp() {
+      const el = $('#cres');
+      const r = S.cmp.res;
+      if (!el || !r) return;
+      const rows = r.fields.map((f) => `<tr class="${f.unread ? '' : f.same ? '' : 'cdiff'}"><th style="width:190px">${esc(f.label)}</th><td>${f.unread ? '<span class="muted small">non lu dans cet instantané (relire DHIS2)</span>' : esc(f.a) || '<span class="muted">vide</span>'}</td><td>${f.unread ? '' : esc(f.b) || '<span class="muted">vide</span>'}</td><td style="width:90px">${f.unread ? '' : f.same ? '<span class="badge info">identique</span>' : '<span class="badge moyenne">différent</span>'}</td></tr>`).join('');
+      const fx = r.formula ? `<div class="small" style="margin:6px 0">Formule : ${r.formula.exact ? 'identique (hors espaces)' : r.formula.equiv ? "équivalente (l'ordre des termes est ignoré)" : 'différente'} · type d'indicateur ${r.formula.sameType ? 'identique' : 'différent'}</div>` : '';
+      el.innerHTML = `
+        <div class="card"><div class="${r.nDiff === 0 ? 'ok' : 'warn'}"><b>Conclusion :</b> ${esc(r.verdict)}.<div class="small">${r.nSame} champ(s) identique(s), ${r.nDiff} différent(s).</div></div>
+          ${fx}
+          <table style="margin-top:8px"><thead><tr><th>Champ</th><th>${esc(r.a.name)}<div class="mono">${esc(r.a.id)}</div></th><th>${esc(r.b.name)}<div class="mono">${esc(r.b.id)}</div></th><th></th></tr></thead><tbody>${rows}</tbody></table>
+          <div class="small muted" style="margin-top:6px">Création : A ${esc(String(r.info.aCreated).slice(0, 19).replace('T', ' '))} · B ${esc(String(r.info.bCreated).slice(0, 19).replace('T', ' '))}. Dernière modification : A ${esc(String(r.info.aUpdated).slice(0, 19).replace('T', ' '))} · B ${esc(String(r.info.bUpdated).slice(0, 19).replace('T', ' '))}.</div>
+        </div>
+        <div class="card"><h2>Dépendances</h2>
+          <div class="grid" style="grid-template-columns:repeat(3,1fr);gap:12px;align-items:start">
+            <div><b>Seulement A (${r.deps.onlyA.length})</b>${cmpDepsList(r.deps.onlyA)}</div>
+            <div><b>En commun (${r.deps.common.length})</b>${cmpDepsList(r.deps.common)}</div>
+            <div><b>Seulement B (${r.deps.onlyB.length})</b>${cmpDepsList(r.deps.onlyB)}</div>
+          </div>
+          <div class="small muted" style="margin-top:8px">Tableaux de bord concernés : A ${esc(r.deps.dashA.join(' ; ') || 'aucun')} · B ${esc(r.deps.dashB.join(' ; ') || 'aucun')}</div>
+        </div>
+        <div class="row"><button class="b" data-a="cmphtml">Exporter (HTML)</button><button class="b" data-a="cmpcsv">Exporter (CSV)</button></div>`;
+    }
+    function cmpReport(r) {
+      const m = (S.snap && S.snap.meta) || {};
+      const rows = r.fields.filter((f) => !f.unread).map((f) => `<tr><th>${esc(f.label)}</th><td>${esc(f.a)}</td><td>${esc(f.b)}</td><td>${f.same ? '<span class="badge info">identique</span>' : '<span class="badge moyenne">différent</span>'}</td></tr>`).join('');
+      const ul = (a) => (a.length ? `<ul>${a.map((u) => `<li>${esc(u.name)} <span class="m">${esc(u.t)}</span></li>`).join('')}</ul>` : '<p class="m">Aucun</p>');
+      const title = `Comparaison : ${r.a.name} et ${r.b.name}`;
+      return `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${REPORT_CSS}</style></head><body><div class="w">
+        <h1>${esc(title)}</h1>
+        <div class="m">Établi le ${esc(new Date().toLocaleString('fr-FR'))} à partir d'un instantané du ${esc(m.takenAt ? new Date(m.takenAt).toLocaleString('fr-FR') : 'date inconnue')}${m.dhis2Version ? ' (DHIS2 ' + esc(m.dhis2Version) + ')' : ''}. Lecture seule.</div>
+        <div class="f"><b>Conclusion :</b> ${esc(r.verdict)}. ${r.nSame} champ(s) identique(s), ${r.nDiff} différent(s).</div>
+        <table><thead><tr><th>Champ</th><th>${esc(r.a.name)}<div class="mono">${esc(r.a.id)}</div></th><th>${esc(r.b.name)}<div class="mono">${esc(r.b.id)}</div></th><th></th></tr></thead><tbody>${rows}</tbody></table>
+        <h2>Dépendances directes</h2>
+        <div class="k"><div><b>${r.deps.onlyA.length}</b>seulement A</div><div><b>${r.deps.common.length}</b>en commun</div><div><b>${r.deps.onlyB.length}</b>seulement B</div></div>
+        <h3>Seulement A</h3>${ul(r.deps.onlyA)}<h3>En commun</h3>${ul(r.deps.common)}<h3>Seulement B</h3>${ul(r.deps.onlyB)}
+        <p class="m" style="margin-top:28px">Les usages hors DHIS2 (Superset, applications tierces, rapports) ne sont pas visibles dans ce rapport.</p>
+      </div></body></html>`;
     }
 
     function vDep() {
@@ -860,7 +1022,7 @@
               <button class="chip ${isInd ? 'on' : ''}" data-a="dkind" data-v="indicators">Indicateurs (${(D.indicators || []).length.toLocaleString('fr-FR')})</button>
               <button class="chip ${!isInd ? 'on' : ''}" data-a="dkind" data-v="dataElements">Éléments (${(D.dataElements || []).length.toLocaleString('fr-FR')})</button>
             </div>
-            <input type="search" id="dq" data-f="dq" placeholder="Rechercher par nom ou code" value="${esc(S.dep.q)}" style="width:100%">
+            <input type="search" id="dq" data-f="dq" placeholder="Rechercher par nom, code ou identifiant" value="${esc(S.dep.q)}" style="width:100%">
             <div class="row"><select data-f="dgrp"><option value="">${isInd ? 'Tous les groupes' : 'Tous les formulaires'}</option>${groups.map((x) => `<option value="${esc(x.id)}" ${sel(S.dep.grp, x.id)}>${esc(x.name)}</option>`).join('')}</select></div>
             <div class="row">
               <select data-f="duse"><option value="">Tous</option><option value="used" ${sel(S.dep.use, 'used')}>Avec dépendants</option><option value="unused" ${sel(S.dep.use, 'unused')}>Sans dépendant</option>${isInd ? `<option value="broken" ${sel(S.dep.use, 'broken')}>Référence introuvable</option>` : ''}</select>
@@ -879,7 +1041,7 @@
       const isInd = S.dep.kind === 'indicators';
       const idx = S.idx;
       let arr = depSource().filter((o) => {
-        if (q && !((o.name || '').toLowerCase().includes(q) || (o.code || '').toLowerCase().includes(q))) return false;
+        if (q && !((o.name || '').toLowerCase().includes(q) || (o.code || '').toLowerCase().includes(q) || (o.id || '').toLowerCase().includes(q))) return false;
         if (S.dep.grp) {
           if (isInd ? !(o.indicatorGroups || []).some((x) => x.id === S.dep.grp) : !(o.dataSetElements || []).some((x) => x.dataSet && x.dataSet.id === S.dep.grp)) return false;
         }
@@ -973,6 +1135,93 @@
 
     /* ----- règles ----- */
 
+    /* ----- formulaire de règle personnalisée ----- */
+    const FIELDS = {
+      indicators: ['id', 'name', 'code', 'description', 'numerator', 'denominator', 'indicatorType.name', 'indicatorType.factor', 'indicatorGroups.name', 'created', 'lastUpdated'],
+      dataElements: ['id', 'name', 'code', 'description', 'domainType', 'valueType', 'categoryCombo.name', 'dataElementGroups.name', 'created', 'lastUpdated'],
+      dataSets: ['id', 'name', 'periodType'], organisationUnitGroups: ['id', 'name', 'code'], indicatorGroups: ['id', 'name'], dataElementGroups: ['id', 'name'],
+      visualizations: ['id', 'name'], maps: ['id', 'name'], dashboards: ['id', 'name'], categories: ['id', 'name'], validationRules: ['id', 'name'], predictors: ['id', 'name'],
+    };
+    const CALC_TYPES = new Set(['indicators', 'dataElements', 'dataSets', 'visualizations', 'maps', 'organisationUnitGroups']);
+    const listCount = (s) => String(s || '').split(/[\s,;]+/).filter(Boolean).length;
+    const blankRf = () => ({ nom: '', type: 'indicators', combine: 'et', cibles: '', gravite: 'info', message: '', conds: [{ champ: '', op: 'non_vide', valeur: '' }], test: null, gauche: '', droite: '', vop: '<=', periodes: 'LAST_12_MONTHS', ou: 'USER_ORGUNIT_CHILDREN' });
+    S.rf = blankRf();
+    S.valRes = {};
+    function readRf() {
+      const g = (id) => { const e = $('#' + id); return e ? e.value : null; };
+      const f = S.rf;
+      if (g('rn') !== null) { f.nom = g('rn'); f.type = g('rt'); f.combine = g('rcomb') || 'et'; f.cibles = g('rcib') || ''; f.gravite = g('rg'); f.message = g('rm') || ''; if (g('rgau') !== null) { f.gauche = g('rgau'); f.droite = g('rdro'); f.vop = g('rvop'); f.periodes = g('rper'); const o1 = g('rou'); const o2 = g('rou2'); f.ou = o1 === '__autre' ? (o2 || '__autre') : o1; } }
+      const rows = box.querySelectorAll('[data-cond]');
+      if (rows.length) f.conds = [...rows].map((r) => ({ champ: r.querySelector('[data-k="champ"]').value.trim(), op: r.querySelector('[data-k="op"]').value, valeur: r.querySelector('[data-k="valeur"]').value }));
+    }
+    const newRuleId = () => 'P' + (1 + Math.max(0, ...(S.settings.customRules || []).map((r) => Number(String(r.id || '').replace(/\D/g, '')) || 0)));
+    const rfRule = () => S.rf.type === 'valeurs' ? ({ id: newRuleId(), nom: S.rf.nom.trim(), type: 'valeurs', gauche: S.rf.gauche.trim(), op: S.rf.vop, droite: S.rf.droite.trim(), periodes: S.rf.periodes.trim(), ou: S.rf.ou.trim(), gravite: S.rf.gravite, message: S.rf.message.trim(), actif: true }) : ({ id: newRuleId(), nom: S.rf.nom.trim(), type: S.rf.type, conditions: S.rf.conds.filter((c) => c.champ), combine: S.rf.combine, cibles: S.rf.cibles.trim(), gravite: S.rf.gravite, message: S.rf.message.trim(), actif: true });
+    function ruleForm(opts) {
+      const f = S.rf;
+      const fields = (FIELDS[f.type] || ['id', 'name']).concat(CALC_TYPES.has(f.type) ? Object.keys(DHA.CALC_FIELDS) : []);
+      const sel = (v, a) => (v === a ? 'selected' : '');
+      const opOpts = (cur) => Object.entries(DHA.CUSTOM_OPS).map(([k, v]) => `<option value="${esc(k)}" ${sel(cur, k)}>${esc(v)}</option>`).join('');
+      const test = f.test ? `<div class="${f.test.err ? 'err' : 'ok'}">${esc(f.test.err || (f.test.n === null ? 'Lecture des données…' : f.type === 'valeurs' ? f.test.n + ' violation(s)' : f.test.n + ' objet(s) correspondent'))}${f.test.info ? `<div class="small">${esc(f.test.info)}</div>` : ''}${f.test.ex && f.test.ex.length ? `<ul class="l">${f.test.ex.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</div>` : '';
+      const typeSel = `<label class="small">Objets à contrôler <select id="rt" data-f="rtype"><option value="valeurs" ${sel(f.type, 'valeurs')}>Valeurs de données (comparaison, comme une règle de validation)</option>${Object.entries(DHA.CUSTOM_TYPES).map(([k, v]) => `<option value="${esc(k)}" ${sel(f.type, k)}>Configuration : ${esc(v)}</option>`).join('')}</select></label>`;
+      if (f.type === 'valeurs') {
+        const lv = ((S.snap && S.snap.data && S.snap.data.organisationUnitLevels) || []).slice().sort((a, b) => a.level - b.level);
+        const std = ['USER_ORGUNIT', 'USER_ORGUNIT_CHILDREN'].concat(lv.map((x) => 'LEVEL-' + x.level));
+        const ouCustom = f.ou === '__autre' || !std.includes(f.ou);
+        const ouOptions = [['USER_ORGUNIT', 'Mon unité (total)'], ['USER_ORGUNIT_CHILDREN', 'Les unités juste en dessous de la mienne']]
+          .concat(lv.map((x) => ['LEVEL-' + x.level, 'Niveau ' + x.level + ' : ' + x.name + ' (toutes les unités de ce niveau)']))
+          .concat(lv.length ? [] : [['LEVEL-2', 'Niveau 2'], ['LEVEL-3', 'Niveau 3'], ['LEVEL-4', 'Niveau 4'], ['LEVEL-5', 'Niveau 5']])
+          .concat([['__autre', 'Autre (saisir des identifiants)']])
+          .map(([k, l]) => `<option value="${esc(k)}" ${(ouCustom ? '__autre' : f.ou) === k ? 'selected' : ''}>${esc(l)}</option>`).join('');
+        const vr = ((S.snap && S.snap.data && S.snap.data.validationRules) || []).filter((r) => r.leftSide && r.rightSide);
+        return `
+        <div class="row">
+          <input type="text" id="rn" placeholder="Nom de la règle" value="${esc(f.nom)}" style="min-width:240px">
+          ${typeSel}
+          <label class="small">Gravité <select id="rg">${['info', 'moyenne', 'haute'].map((g) => `<option value="${g}" ${sel(f.gravite, g)}>${g}</option>`).join('')}</select></label>
+        </div>
+        ${opt.api ? '' : '<div class="err">Les règles de valeurs lisent DHIS2 : elles ne fonctionnent que depuis l\'extension ouverte dans DHIS2.</div>'}
+        ${vr.length ? `<div class="row"><label class="small">Partir d'une règle de validation DHIS2 <select id="rfromvr" data-f="rfromvr"><option value="">(choisir)</option>${vr.map((r) => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('')}</select></label></div>` : ''}
+        <div class="small" style="margin:6px 0 2px"><b>Ce qui doit être vrai</b> (sinon, c'est une violation) : un seul côté gauche, un opérateur, un côté droit</div>
+        <div class="row"><textarea id="rgau" rows="2" placeholder="Côté gauche, ex. #{r9sig4LNsNn}" style="min-width:300px">${esc(f.gauche)}</textarea>
+          <select id="rvop">${Object.entries(DHA.VAL_OPS).map(([k, v]) => `<option value="${esc(k)}" ${sel(f.vop, k)}>${esc(k + '  ' + v)}</option>`).join('')}</select>
+          <textarea id="rdro" rows="2" placeholder="Côté droit, ex. #{Otwf6t8LriB}" style="min-width:300px">${esc(f.droite)}</textarea></div>
+        <datalist id="dlper">${['LAST_12_MONTHS', 'LAST_MONTH', 'LAST_3_MONTHS', 'THIS_YEAR', 'LAST_YEAR', 'LAST_4_QUARTERS', 'LAST_5_YEARS'].map((x) => `<option value="${x}">`).join('')}</datalist>
+        <div class="row"><label class="small">Périodes <input type="text" id="rper" list="dlper" value="${esc(f.periodes)}" style="min-width:260px"></label>
+          <label class="small">Unités d'organisation <select id="rou" data-f="rou">${ouOptions}</select></label>
+          ${ouCustom ? `<input type="text" id="rou2" value="${esc(f.ou === '__autre' ? '' : f.ou)}" placeholder="LEVEL-3 ou identifiants séparés par un espace" style="min-width:300px">` : ''}</div>
+        <div class="row"><input type="text" id="rm" placeholder="Message affiché (facultatif)" value="${esc(f.message)}" style="min-width:300px"></div>
+        <div class="row"><button class="b" data-a="rftest" ${opt.api ? '' : 'disabled'}>Tester la règle</button><button class="b p" data-a="addrule" ${opt.api ? '' : 'disabled'}>Ajouter et évaluer</button></div>
+        ${test}
+        <div class="small muted">Écriture : <span class="mono">#{idElement}</span>, <span class="mono">#{idElement.idCombinaison}</span>, <span class="mono">I{idIndicateur}</span>, nombres, + - * / et parenthèses, comme dans DHIS2. Une donnée absente compte pour 0 ; si toutes sont absentes pour l'unité et la période, la ligne est ignorée. Périodes : mots-clés DHIS2 (LAST_12_MONTHS…) ou périodes séparées par des espaces (202401 202402). Unités d'organisation : choisissez dans la liste (les niveaux sont lus dans DHIS2 avec l'instantané) ou saisissez des identifiants. Les valeurs viennent des tables analytiques de DHIS2 : elles peuvent être en retard sur la saisie. Lecture seule.</div>`;
+      }
+      return `
+        <div class="row">
+          <input type="text" id="rn" placeholder="Nom de la règle" value="${esc(f.nom)}" style="min-width:240px">
+          ${typeSel}
+          <label class="small">Gravité <select id="rg">${['info', 'moyenne', 'haute'].map((g) => `<option value="${g}" ${sel(f.gravite, g)}>${g}</option>`).join('')}</select></label>
+        </div>
+        <datalist id="rfields">${fields.map((x) => `<option value="${esc(x)}">${esc(DHA.CALC_FIELDS[x] || '')}</option>`).join('')}</datalist>
+        <div class="small" style="margin:6px 0 2px"><b>Signaler un objet quand</b>
+          <select id="rcomb"><option value="et" ${sel(f.combine, 'et')}>toutes les conditions sont vraies (ET)</option><option value="ou" ${sel(f.combine, 'ou')}>au moins une condition est vraie (OU)</option></select></div>
+        ${f.conds.map((c, i) => `<div class="row" data-cond="${i}">
+          <input type="text" data-k="champ" list="rfields" placeholder="Champ (ex. name, valueType, calc.usages)" value="${esc(c.champ)}" style="min-width:260px">
+          <select data-k="op">${opOpts(c.op)}</select>
+          <input type="text" data-k="valeur" placeholder="Valeur (liste : plusieurs, séparées par espace, virgule ou ;)" value="${esc(c.valeur)}" style="min-width:280px">
+          ${f.conds.length > 1 ? `<button class="b" data-a="rfdel" data-v="${i}" title="Retirer cette condition">Retirer</button>` : ''}
+        </div>`).join('')}
+        <div class="row"><button class="b" data-a="rfadd">Ajouter une condition</button></div>
+        <div class="row">
+          <textarea id="rcib" rows="2" placeholder="Limiter à ces identifiants (facultatif) : collez-les ici" style="min-width:420px">${esc(f.cibles)}</textarea>
+          <input type="text" id="rm" placeholder="Message affiché (facultatif)" value="${esc(f.message)}" style="min-width:240px">
+        </div>
+        <div class="row"><button class="b" data-a="rftest">Tester la règle</button><button class="b p" data-a="addrule">Ajouter</button></div>
+        ${test}
+        <div class="small muted">Exemples :<br>
+          1. Éléments numériques sans formulaire : objets « élément de données », condition <span class="mono">valueType</span> est égal à <span class="mono">NUMBER</span> ET <span class="mono">calc.formulaires</span> est égal à <span class="mono">0</span>.<br>
+          2. Contrôler quelques éléments précis : limiter à leurs identifiants, puis <span class="mono">code</span> est vide.<br>
+          3. Indicateurs mal nommés : <span class="mono">name</span> ne correspond pas à l'expression <span class="mono">^(SMI|CPS|PEV)_</span>.</div>`;
+    }
+
     function vRules() {
       const dis = new Set(S.settings.disabled || []);
       const cr = S.settings.customRules || [];
@@ -986,20 +1235,8 @@
           <div class="small muted">Séparés par des virgules. Liste vide : la règle R17 est inactive.</div></div>
         <div class="card"><h2>Ajouter une nouvelle règle</h2>
           ${S.msg && S.tab === 'rules' ? `<div class="${S.msg.k}">${esc(S.msg.t)}</div>` : ''}
-          <div class="row">
-            <input type="text" id="rn" placeholder="Nom de la règle" style="min-width:240px">
-            <select id="rt">${opts(DHA.CUSTOM_TYPES)}</select>
-            <input type="text" id="rc" placeholder="Champ (name, code, description, numerator, indicatorType.name)" style="min-width:320px">
-          </div>
-          <div class="row">
-            <select id="ro">${opts(DHA.CUSTOM_OPS)}</select>
-            <input type="text" id="rv" placeholder="Valeur">
-            <select id="rg"><option value="info">info</option><option value="moyenne">moyenne</option><option value="haute">haute</option></select>
-            <input type="text" id="rm" placeholder="Message affiché (facultatif)" style="min-width:240px">
-            <button class="b p" data-a="addrule">Ajouter</button>
-          </div>
-          <div class="small muted">Exemple : objet Indicateurs, champ <span class="mono">name</span>, condition « ne correspond pas à l'expression », valeur <span class="mono">^(SMI|CPS|PEV)_</span>.</div>
-          ${cr.length ? `<table style="margin-top:8px"><thead><tr><th style="width:34px"></th><th>Règle</th><th>Condition</th><th>Gravité</th><th></th></tr></thead><tbody>${cr.map((r, i) => `<tr><td><input type="checkbox" data-a="ctoggle" data-v="${i}" ${r.actif === false ? '' : 'checked'}></td><td>${esc(r.nom)}</td><td class="small">${esc(DHA.CUSTOM_TYPES[r.type] || r.type)} · ${esc(r.champ)} ${esc(DHA.CUSTOM_OPS[r.op] || r.op)} ${esc(r.valeur || '')}</td><td><span class="badge ${r.gravite}">${r.gravite}</span></td><td><button class="b" data-a="cdel" data-v="${i}">Supprimer</button></td></tr>`).join('')}</tbody></table>` : ''}
+          ${ruleForm(opts)}
+          ${cr.length ? `<table style="margin-top:8px"><thead><tr><th style="width:34px"></th><th>Règle</th><th>Condition</th><th>Gravité</th><th></th></tr></thead><tbody>${cr.map((r, i) => `<tr><td><input type="checkbox" data-a="ctoggle" data-v="${i}" ${r.actif === false ? '' : 'checked'}></td><td>${esc(r.nom)}</td><td class="small">${esc(r.type === 'valeurs' ? 'Valeurs de données' : DHA.CUSTOM_TYPES[r.type] || r.type)} · ${esc(DHA.ruleText(r))}${r.type === 'valeurs' ? ` <span class="muted">${S.valRes[r.id] && S.valRes[r.id].sig === valSig(r) ? '(' + S.valRes[r.id].n + ' violation(s), évaluée à ' + esc(new Date(S.valRes[r.id].at).toLocaleTimeString('fr-FR')) + ')' : '(pas encore évaluée)'}</span>` : ''}${r.cibles ? ` <span class="muted">(limitée à ${listCount(r.cibles)} identifiant(s))</span>` : ''}</td><td><span class="badge ${r.gravite}">${r.gravite}</span></td><td>${r.type === 'valeurs' && opt.api ? `<button class="b" data-a="ceval" data-v="${i}">Évaluer</button> ` : ''}<button class="b" data-a="cdel" data-v="${i}">Supprimer</button></td></tr>`).join('')}</tbody></table>` : ''}
         </div>
         <div class="card"><h2>Partage des règles</h2>
           <div class="row"><button class="b" data-a="rexport">Exporter (JSON)</button><label class="b">Importer<input type="file" accept=".json,application/json" data-a="rimport"></label></div></div>`;
@@ -1023,6 +1260,9 @@
           ['Même libellé hors préfixe', "Libellés identiques une fois le préfixe retiré (par exemple SMI_ et CPS_), avec des formules différentes. Cela relève de l'harmonisation des noms."],
           ['Référence introuvable', "Une formule cite un élément de données, un indicateur ou une constante qui n'existe plus. L'indicateur ne peut pas être calculé correctement."],
           ['Préfixe', "Début du nom qui indique le programme ou le domaine (SMI, CPS, PEV…). La règle sur les préfixes autorisés compare les noms à la liste que vous définissez dans l'onglet Règles."],
+          ['Règles personnalisées', "Dans l'onglet Règles, on peut écrire ses propres contrôles : plusieurs conditions reliées par ET ou OU, comparaison à une liste d'identifiants, limitation à quelques identifiants et champs calculés (calc.usages, calc.formulaires, calc.tableaux_de_bord, calc.nb_groupes, calc.groupes, calc.prefixe, calc.longueur_nom). Le bouton « Tester la règle » indique combien d'objets sont concernés avant de l'ajouter."],
+          ['Règle de valeurs', "Comme une règle de validation de DHIS2 : on écrit ce qui doit être vrai (par exemple #{A} <= #{B}), pour des périodes et des unités d'organisation choisies. Chaque combinaison unité et période où c'est faux devient un constat. Les agrégats sont lus par une requête analytics en lecture seule, uniquement quand on teste ou évalue la règle. On peut partir d'une règle de validation existante de DHIS2."],
+          ['Comparer', "Compare deux indicateurs ou deux éléments de données du même instantané, champ par champ, avec leurs dépendances. Pour deux indicateurs, la formule est testée aussi avec l'ordre des termes ignoré. Les boutons A et B de l'onglet Recherche chargent directement un objet. L'onglet « Avant / après » compare deux instantanés pris à des dates différentes."],
           ['Recherche', "Recherche par nom, code ou identifiant dans toutes les collections de l'instantané, avec filtre par type et export CSV. Les groupes d'éléments de données n'apparaissent qu'après une nouvelle lecture de DHIS2."],
           ['Groupes', "Dans Dépendances et Liste ciblée, les groupes d'indicateurs auxquels appartient l'objet sont indiqués à titre d'information. L'appartenance à un groupe n'est pas une dépendance et ne bloque aucune suppression."],
           ['Liste ciblée', "Dépendances d'une liste d'indicateurs fournie par fichier CSV ou collée. Pour chacun : objets qui en dépendent directement (visualisations, cartes, formules d'autres indicateurs, règles de validation), objets qui en dépendent indirectement par une formule, et tableaux de bord concernés. Export de la synthèse et du détail."],
@@ -1100,6 +1340,19 @@
       else if (a === 'stype') { S.srch.type = v; S.srch.page = 0; drawSrch(); }
       else if (a === 'spg') { S.srch.page += Number(v); drawSrch(); }
       else if (a === 'scsv') download(`recherche_dhis2_${stamp()}.csv`, DHA.toCsv(srchFiltered(), [{ label: 'Type', key: 'label' }, { label: 'Nom', key: 'name' }, { label: 'Identifiant', key: 'id' }, { label: 'Code', key: 'code' }, { label: 'Groupes / contenu', key: 'extra' }]), 'text/csv;charset=utf-8');
+      else if (a === 'cmppick') { const [w, id] = v.split('|'); S.cmp[w.toLowerCase()] = id; const inp = $('#cmp' + w.toLowerCase()); if (inp) inp.value = id; const sg = $('#sug' + w); if (sg) sg.innerHTML = ''; }
+      else if (a === 'cmprun') {
+        const ra = cmpResolve(S.cmp.a), rb = cmpResolve(S.cmp.b);
+        S.cmp.res = null; S.cmp.err = ra.err || rb.err || null;
+        if (!S.cmp.err) { const r = DHA.compareObjects(S.snap, S.idx, ra.id, rb.id); if (r.error) S.cmp.err = r.error; else S.cmp.res = r; }
+        render();
+      }
+      else if (a === 'cmphtml' && S.cmp.res) download(`comparaison_${S.cmp.res.a.id}_${S.cmp.res.b.id}_${stamp()}.html`, cmpReport(S.cmp.res), 'text/html;charset=utf-8');
+      else if (a === 'cmpcsv' && S.cmp.res) {
+        const r = S.cmp.res;
+        download(`comparaison_${r.a.id}_${r.b.id}_${stamp()}.csv`, DHA.toCsv(r.fields.filter((f) => !f.unread), [{ label: 'Champ', key: 'label' }, { label: r.a.name + ' (' + r.a.id + ')', key: 'a' }, { label: r.b.name + ' (' + r.b.id + ')', key: 'b' }, { label: 'Identique', get: (f) => (f.same ? 'oui' : 'non') }]), 'text/csv;charset=utf-8');
+      }
+      else if (a === 'cmpset') { const [w, id] = v.split('|'); S.cmp[w] = id; S.tab = 'cmp'; render(); }
       else if (a === 'dkind') { S.dep.kind = v; S.dep.q = ''; S.dep.grp = ''; S.dep.use = ''; S.dep.page = 0; S.dep.sel = null; S.dep.hist = []; render(); }
       else if (a === 'sel') selectDep(v, false);
       else if (a === 'node') selectDep(v, true);
@@ -1113,15 +1366,60 @@
         S.settings.allowedPrefixes = ($('#pref').value || '').split(',').map((s) => s.trim()).filter(Boolean);
         await applyAndRender();
       }
+      else if (a === 'rfadd') { readRf(); S.rf.conds.push({ champ: '', op: 'non_vide', valeur: '' }); render(); }
+      else if (a === 'rfdel') { readRf(); S.rf.conds.splice(Number(v), 1); render(); }
+      else if (a === 'rftest' && S.rf.type === 'valeurs') {
+        readRf();
+        const r = rfRule();
+        if (r.ou === '__autre' || !r.ou) { S.rf.test = { err: "Indiquez les unités d'organisation." }; render(); return; }
+        S.rf.test = { err: null, n: null };
+        render();
+        try {
+          const res = await evalVal(r);
+          S.rf.test = { n: res.n, ex: res.rows.slice(0, 8).map((x) => `${x.ouName} · ${x.peName} : ${DHA.fmtNum(x.l)} ${r.op} ${DHA.fmtNum(x.r)} est faux`), info: `${res.compared} comparaison(s) effectuée(s), ${res.skipped} ignorée(s) (aucune donnée ou division par zéro).` };
+        } catch (err) { S.rf.test = { err: err.message }; }
+        render();
+      }
+      else if (a === 'rftest') {
+        readRf();
+        const r = rfRule();
+        if (!r.conditions.length) S.rf.test = { err: 'Renseignez au moins un champ.' };
+        else {
+          const D = S.snap ? S.snap.data : null;
+          if (!D) S.rf.test = { err: "Chargez d'abord un instantané pour tester la règle." };
+          else {
+            const only = r.cibles ? new Set(r.cibles.split(/[\s,;]+/).filter(Boolean)) : null;
+            const ctx = { D, idx: S.idx, settings: {} };
+            const hits = (D[r.type] || []).filter((o) => (!only || only.has(o.id)) && DHA.customMatch(ctx, r, r.type, o));
+            S.rf.test = { n: hits.length, ex: hits.slice(0, 8).map((o) => `${o.name} (${o.id})`) };
+          }
+        }
+        render();
+      }
       else if (a === 'addrule') {
-        const nom = $('#rn').value.trim();
-        const champ = $('#rc').value.trim();
-        if (!nom || !champ) { S.msg = { k: 'err', t: 'Renseignez le nom et le champ de la règle.' }; render(); return; }
-        S.settings.customRules.push({ id: 'P' + (S.settings.customRules.length + 1), nom, type: $('#rt').value, champ, op: $('#ro').value, valeur: $('#rv').value, gravite: $('#rg').value, message: $('#rm').value.trim(), actif: true });
-        S.msg = null;
+        readRf();
+        const r = rfRule();
+        if (r.type === 'valeurs') {
+          if (r.ou === '__autre' || !r.ou) { S.msg = { k: 'err', t: "Indiquez les unités d'organisation." }; render(); return; }
+          if (!r.nom || !r.gauche || !r.droite) { S.msg = { k: 'err', t: 'Renseignez le nom, le côté gauche et le côté droit.' }; render(); return; }
+          try { DHA.compileValueExpr(r.gauche); DHA.compileValueExpr(r.droite); } catch (err) { S.msg = { k: 'err', t: err.message }; render(); return; }
+          S.settings.customRules.push(r);
+          S.rf = blankRf(); S.msg = { k: 'ok', t: 'Règle ajoutée, lecture des données en cours…' }; await saveSettings(); render();
+          try { S.valRes[r.id] = await evalVal(r); S.msg = { k: 'ok', t: `Règle évaluée : ${S.valRes[r.id].n} violation(s).` }; } catch (err) { S.msg = { k: 'err', t: 'Évaluation impossible : ' + err.message }; }
+          run(); render(); return;
+        }
+        if (!r.nom || !r.conditions.length) { S.msg = { k: 'err', t: 'Renseignez le nom et au moins un champ.' }; render(); return; }
+        S.settings.customRules.push(r);
+        S.rf = blankRf(); S.msg = null;
         await applyAndRender();
       }
-      else if (a === 'cdel') { S.settings.customRules.splice(Number(v), 1); await applyAndRender(); }
+      else if (a === 'cdel') { const d = S.settings.customRules.splice(Number(v), 1)[0]; if (d) delete S.valRes[d.id]; await applyAndRender(); }
+      else if (a === 'ceval') {
+        const r = S.settings.customRules[Number(v)];
+        S.msg = { k: 'ok', t: 'Lecture des données en cours…' }; render();
+        try { S.valRes[r.id] = await evalVal(r); S.msg = { k: 'ok', t: `« ${r.nom} » : ${S.valRes[r.id].n} violation(s)${S.valRes[r.id].capped ? ' (affichage limité aux 2000 premières)' : ''}.` }; } catch (err) { S.msg = { k: 'err', t: 'Évaluation impossible : ' + err.message }; }
+        run(); render();
+      }
       else if (a === 'rexport') download('regles_audit_dhis2.json', JSON.stringify({ disabled: S.settings.disabled, allowedPrefixes: S.settings.allowedPrefixes, customRules: S.settings.customRules }, null, 2), 'application/json');
       else if (a === 'tgtpastego') await setTargets($('#tgtpaste').value, '');
       else if (a === 'tgtclear') { S.tgt.ids = []; S.tgt.rows = null; S.tgt.msg = null; await saveTgt(); render(); }
@@ -1180,6 +1478,13 @@
       const a = t.dataset && t.dataset.a;
       const f = t.dataset && t.dataset.f;
       if (a === 'hz') { S.f.hideZero = t.checked; drawFindSide(); return; }
+      if (f === 'rou') { readRf(); if (t.value === '__autre') S.rf.ou = '__autre'; render(); return; }
+      if (f === 'rfromvr') {
+        const v = ((S.snap && S.snap.data.validationRules) || []).find((x) => x.id === t.value);
+        if (v) { readRf(); S.rf.gauche = v.leftSide.expression || ''; S.rf.droite = v.rightSide.expression || ''; S.rf.vop = DHA.dhisOp(v.operator); if (!S.rf.nom) S.rf.nom = v.name; S.rf.test = null; render(); }
+        return;
+      }
+      if (f === 'rtype') { readRf(); S.rf.type = t.value; S.rf.test = null; render(); return; }
       if (f === 'sevsel') { S.f.sev = t.value; S.f.page = 0; if (S.f.rule && t.value && (S.stats.find((s) => s.id === S.f.rule) || {}).gravite !== t.value) S.f.rule = ''; render(); return; }
       if (f === 'rulesel') { S.f.rule = t.value; S.f.page = 0; drawFindSide(); drawFindings(); return; }
       if (f === 'tgtuse') { S.tgt.use = t.value; drawTgt(); return; }
@@ -1238,6 +1543,8 @@
       if (f === 'q') { S.f.q = e.target.value; S.f.page = 0; drawFindings(); }
       else if (f === 'tgtq') { S.tgt.q = e.target.value; drawTgt(); }
       else if (f === 'sq') { S.srch.q = e.target.value; S.srch.page = 0; drawSrch(); }
+      else if (f === 'cmpa') { S.cmp.a = e.target.value; cmpSuggest('A'); }
+      else if (f === 'cmpb') { S.cmp.b = e.target.value; cmpSuggest('B'); }
       else if (f === 'dq') { S.dep.q = e.target.value; S.dep.page = 0; drawDepRows(); }
     });
 

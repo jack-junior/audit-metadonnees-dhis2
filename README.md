@@ -1,6 +1,6 @@
 # Audit des métadonnées DHIS2
 
-Extension Chrome en lecture seule pour contrôler la configuration d'une instance DHIS2 : indicateurs, éléments de données, groupes, visualisations, cartes et tableaux de bord. Aucune valeur de santé n'est lue et rien n'est modifié dans DHIS2.
+Extension Chrome en lecture seule pour contrôler la configuration d'une instance DHIS2 : indicateurs, éléments de données, groupes, visualisations, cartes et tableaux de bord. Rien n'est modifié dans DHIS2. Les valeurs de santé ne sont lues que si l'on évalue une règle de valeurs (comparaison de données agrégées, en lecture seule).
 
 ## Installation
 
@@ -8,7 +8,14 @@ Extension Chrome en lecture seule pour contrôler la configuration d'une instanc
 2. Cliquer sur « Charger l'extension non empaquetée » et choisir ce dossier.
 3. Ouvrir DHIS2 (déjà connecté), actualiser la page. Un bouton « Audit métadonnées » apparaît en bas à droite, ou cliquer sur l'icône de l'extension.
 
-Après une mise à jour des fichiers : cliquer sur l'icône d'actualisation de la carte de l'extension dans `chrome://extensions`, puis actualiser la page DHIS2.
+## Mise à jour
+
+Une bannière apparaît dans l'outil lorsqu'une nouvelle version est publiée.
+
+1. Télécharger le fichier zip de la nouvelle version et l'extraire.
+2. Copier tout son contenu dans le dossier actuel de l'extension, en remplaçant les fichiers existants. Ne pas changer ce dossier de place : l'extension serait considérée comme nouvelle et les règles enregistrées ne seraient plus retrouvées (exporter les règles en JSON par précaution).
+3. Dans `chrome://extensions`, cliquer sur l'icône d'actualisation de la carte de l'extension.
+4. Actualiser la page DHIS2.
 
 ## Onglets
 
@@ -31,22 +38,3 @@ Après une mise à jour des fichiers : cliquer sur l'icône d'actualisation de l
 ## Fichiers
 
 `manifest.json`, `background.js`, `content.js`, `src/engine.js` (analyse), `src/ui.js` (interface), `offline.html` (analyse d'un fichier sans DHIS2), `icons/`, `tests/`.
-
-## Installation
-
-1. Télécharger le dossier de l'outil (bouton vert « Code », puis « Download ZIP », ou le zip de la dernière version dans « Releases ») et le décompresser.
-2. Ouvrir `chrome://extensions`, activer le mode développeur, puis « Charger l'extension non empaquetée » et choisir le dossier décompressé (celui qui contient `manifest.json`).
-3. Ouvrir DHIS2 : le bouton « Audit métadonnées » apparaît en bas à droite.
-
-## Mises à jour
-
-À l'ouverture du panneau, l'extension lit le fichier `version.json` de ce dépôt. Si une version plus récente existe, un bandeau indique les nouveautés et propose le téléchargement. L'installation reste manuelle : remplacer le dossier, puis recharger l'extension dans `chrome://extensions`.
-
-Seul `version.json` est lu. Aucune donnée de DHIS2 n'est envoyée.
-
-## Publier une nouvelle version (mainteneur)
-
-1. Modifier la version dans `manifest.json` et `src/engine.js` (`DHA.VERSION`).
-2. Lancer les tests : `node tests/test_engine.js`, `node tests/test_plan.js`, `node tests/test_cible.js`.
-3. Mettre à jour `version.json` (numéro, date, nouveautés) dans le même commit.
-4. Créer une « Release » GitHub avec le zip du dossier.

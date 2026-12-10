@@ -6,7 +6,7 @@
 (function (g) {
   'use strict';
   const DHA = (g.DHA = g.DHA || {});
-  DHA.VERSION = '0.3.1';
+  DHA.VERSION = '0.3.2';
 
   /* ------------------------------------------------------------------ */
   /* 1. Extraction de l'instantané (GET seulement)                       */
@@ -16,18 +16,19 @@
     'dataDimensionItems[indicator[id],dataElement[id],dataElementOperand[dataElement[id]],programIndicator[id],reportingRate[dataSet[id]]]';
 
   const SPECS = [
-    { key: 'indicators', fields: 'id,name,code,description,numerator,denominator,indicatorType[id,name,factor],indicatorGroups[id,name],created,lastUpdated' },
+    { key: 'indicators', fields: 'id,name,shortName,decimals,annualized,code,description,numerator,denominator,indicatorType[id,name,factor],indicatorGroups[id,name],created,lastUpdated' },
     { key: 'indicatorGroups', fields: 'id,name,indicators~size' },
     { key: 'indicatorTypes', fields: 'id,name,factor' },
-    { key: 'dataElements', fields: 'id,name,code,description,domainType,valueType,categoryCombo[id,name],dataSetElements[dataSet[id]],dataElementGroups[id,name],created,lastUpdated' },
+    { key: 'dataElements', fields: 'id,name,shortName,code,description,domainType,valueType,aggregationType,zeroIsSignificant,optionSet[id,name],categoryCombo[id,name],dataSetElements[dataSet[id]],dataElementGroups[id,name],created,lastUpdated' },
     { key: 'dataElementGroups', fields: 'id,name,dataElements~size', pageSize: 100 },
     { key: 'dataSets', fields: 'id,name,periodType,dataSetElements~size', pageSize: 200 },
     { key: 'visualizations', fields: 'id,name,' + VIZ_ITEMS },
     { key: 'maps', fields: 'id,name,mapViews[' + VIZ_ITEMS + ']' },
     { key: 'eventVisualizations', fields: 'id,name,' + VIZ_ITEMS },
     { key: 'dashboards', fields: 'id,name,dashboardItems[id,type,visualization[id],map[id],eventVisualization[id]]', pageSize: 100 },
-    { key: 'validationRules', fields: 'id,name,leftSide[expression],rightSide[expression]', pageSize: 100 },
+    { key: 'validationRules', fields: 'id,name,operator,leftSide[expression],rightSide[expression]', pageSize: 100 },
     { key: 'predictors', fields: 'id,name,generator[expression],sampleSkipTest[expression]', pageSize: 100 },
+    { key: 'organisationUnitLevels', fields: 'id,name,level', pageSize: 100 },
     { key: 'organisationUnitGroups', fields: 'id,name,code,organisationUnits~size', pageSize: 100 },
     { key: 'categories', fields: 'id,name,categoryOptions[id]', pageSize: 100 },
     { key: 'programs', fields: 'id,name', pageSize: 200 },
@@ -512,16 +513,53 @@
   const CUSTOM_TYPES = {
     indicators: 'indicateur', dataElements: 'élément de données', organisationUnitGroups: "groupe d'unités d'organisation",
     indicatorGroups: "groupe d'indicateurs", visualizations: 'visualisation', maps: 'carte', dashboards: 'tableau de bord', categories: 'catégorie',
+    dataElementGroups: "groupe d'éléments de données", dataSets: 'formulaire', validationRules: 'règle de validation', predictors: 'prédicteur',
   };
   DHA.CUSTOM_TYPES = CUSTOM_TYPES;
   DHA.CUSTOM_OPS = {
     vide: 'est vide', non_vide: "n'est pas vide", contient: 'contient', ne_contient_pas: 'ne contient pas',
     egal: 'est égal à', different: 'est différent de', regex: 'correspond à l\'expression', ne_correspond_pas: "ne correspond pas à l'expression",
+    dans_liste: 'est dans la liste', pas_dans_liste: "n'est pas dans la liste",
+    sup: 'est supérieur à', sup_egal: 'est supérieur ou égal à', inf: 'est inférieur à', inf_egal: 'est inférieur ou égal à',
+  };
+  /* champs calculés par l'outil, utilisables comme champ « calc.… » */
+  DHA.CALC_FIELDS = {
+    'calc.usages': "Nombre d'objets qui l'utilisent (hors formulaires)",
+    'calc.usages_total': "Nombre d'usages, formulaires compris",
+    'calc.formulaires': 'Nombre de formulaires qui le contiennent',
+    'calc.tableaux_de_bord': 'Nombre de tableaux de bord concernés',
+    'calc.nb_groupes': 'Nombre de groupes auxquels il appartient',
+    'calc.groupes': 'Noms des groupes (séparés par « ; »)',
+    'calc.prefixe': 'Préfixe du nom (avant le premier « _ »)',
+    'calc.longueur_nom': 'Longueur du nom',
   };
 
   function getPath(o, path) {
-    return String(path || '').split('.').reduce((v, k) => (v === null || v === undefined ? v : v[k]), o);
+    const walk = (v, keys) => {
+      if (v === null || v === undefined) return v;
+      if (!keys.length) return v;
+      if (Array.isArray(v)) return v.map((x) => walk(x, keys)).filter((x) => x !== undefined && x !== null && x !== '').join('; ');
+      return walk(v[keys[0]], keys.slice(1));
+    };
+    return walk(o, String(path || '').split('.').filter(Boolean));
   }
+  function calcOf(c, type, o) {
+    const idx = c.idx;
+    const groups = (type === 'indicators' ? o.indicatorGroups : type === 'dataElements' ? o.dataElementGroups : null) || [];
+    const name = String(o.name || '');
+    return {
+      usages: idx.usageCountNoForm(o.id),
+      usages_total: idx.usageCount(o.id),
+      formulaires: (idx.usage.get(o.id) || []).filter((u) => u.t === 'formulaire').length,
+      tableaux_de_bord: (idx.dashboardsOf.get(o.id) || []).length,
+      nb_groupes: groups.length,
+      groupes: groups.map((g) => g.name).join('; '),
+      prefixe: name.indexOf('_') > 0 ? name.slice(0, name.indexOf('_')) : '',
+      longueur_nom: name.length,
+    };
+  }
+  const listOf = (arg) => String(arg || '').split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);
+  const num = (s) => { const n = Number(String(s).replace(',', '.')); return s === '' || Number.isNaN(n) ? null : n; };
   function testOp(val, op, arg) {
     const s = val === null || val === undefined ? '' : String(val);
     switch (op) {
@@ -533,24 +571,169 @@
       case 'different': return s !== String(arg);
       case 'regex': try { return new RegExp(arg, 'i').test(s); } catch (e) { return false; }
       case 'ne_correspond_pas': try { return !new RegExp(arg, 'i').test(s); } catch (e) { return false; }
+      case 'dans_liste': return listOf(arg).includes(s.trim());
+      case 'pas_dans_liste': return !listOf(arg).includes(s.trim());
+      case 'sup': { const a = num(s), b = num(arg); return a !== null && b !== null && a > b; }
+      case 'sup_egal': { const a = num(s), b = num(arg); return a !== null && b !== null && a >= b; }
+      case 'inf': { const a = num(s), b = num(arg); return a !== null && b !== null && a < b; }
+      case 'inf_egal': { const a = num(s), b = num(arg); return a !== null && b !== null && a <= b; }
       default: return false;
     }
   }
   DHA.testOp = testOp;
 
+  /* Une règle personnalisée : une ou plusieurs conditions reliées par ET / OU, éventuellement limitée à une liste d'identifiants.
+     Ancien format (champ, op, valeur) toujours accepté. */
+  const ruleConds = (r) => (Array.isArray(r.conditions) && r.conditions.length ? r.conditions : [{ champ: r.champ, op: r.op, valeur: r.valeur }]);
+  const condText = (cd) => `${cd.champ} ${DHA.CUSTOM_OPS[cd.op] || cd.op} ${cd.valeur || ''}`.trim();
+  DHA.ruleText = (r) => r.type === 'valeurs' ? r.gauche + ' ' + r.op + ' ' + r.droite + ' (' + (r.periodes || '') + ', ' + (r.ou || '') + ')' : ruleConds(r).map(condText).join(r.combine === 'ou' ? ' OU ' : ' ET ');
+  function customMatch(c, r, type, o, calc) {
+    const get = (champ) => (String(champ).indexOf('calc.') === 0 ? (calc || (calc = calcOf(c, type, o)))[String(champ).slice(5)] : getPath(o, champ));
+    const conds = ruleConds(r);
+    return r.combine === 'ou' ? conds.some((cd) => testOp(get(cd.champ), cd.op, cd.valeur)) : conds.every((cd) => testOp(get(cd.champ), cd.op, cd.valeur));
+  }
+  DHA.customMatch = (c, r, type, o) => customMatch(c, r, type, o);
   function runCustom(c) {
     const out = [];
     (c.settings.customRules || []).forEach((r, k) => {
       if (r.actif === false) return;
-      const items = c.D[r.type] || [];
-      items.forEach((o) => {
-        if (testOp(getPath(o, r.champ), r.op, r.valeur)) {
-          out.push({ rule: r.id || 'P' + (k + 1), ruleName: r.nom || 'Règle personnalisée', sev: r.gravite || 'info', type: CUSTOM_TYPES[r.type] || r.type, id: o.id, name: o.name, msg: r.message || `${r.champ} ${DHA.CUSTOM_OPS[r.op] || r.op} ${r.valeur || ''}`.trim(), custom: true });
+      const only = r.cibles ? new Set(listOf(r.cibles)) : null;
+      (c.D[r.type] || []).forEach((o) => {
+        if (only && !only.has(o.id)) return;
+        if (customMatch(c, r, r.type, o)) {
+          out.push({ rule: r.id || 'P' + (k + 1), ruleName: r.nom || 'Règle personnalisée', sev: r.gravite || 'info', type: CUSTOM_TYPES[r.type] || r.type, id: o.id, name: o.name, msg: r.message || DHA.ruleText(r), custom: true });
         }
       });
     });
     return out;
   }
+
+  /* ------------------------------------------------------------------ */
+  /* Règles de valeurs (comparaison de données agrégées, comme les règles */
+  /* de validation de DHIS2). Lecture seule : un GET analytics.          */
+  /* ------------------------------------------------------------------ */
+
+  const VAL_OPS = { '<=': 'inférieur ou égal à', '>=': 'supérieur ou égal à', '<': 'inférieur à', '>': 'supérieur à', '==': 'égal à', '!=': 'différent de' };
+  DHA.VAL_OPS = VAL_OPS;
+  const DHIS_OPS = { equal_to: '==', not_equal_to: '!=', greater_than: '>', greater_than_or_equal_to: '>=', less_than: '<', less_than_or_equal_to: '<=', exclusive_pair: '!=', compulsory_pair: '==' };
+  DHA.dhisOp = (o) => DHIS_OPS[o] || '==';
+
+  function tokenizeExpr(s) {
+    const re = /\s*(?:(#\{([A-Za-z0-9]+)(?:\.([A-Za-z0-9]+))?(?:\.[A-Za-z0-9]+)?\})|(I\{([A-Za-z0-9]+)\})|(\d+(?:\.\d+)?)|([-+*/()]))/y;
+    const out = [];
+    let pos = 0;
+    s = String(s || '');
+    while (pos < s.length) {
+      re.lastIndex = pos;
+      const m = re.exec(s);
+      if (!m) { if (/^\s*$/.test(s.slice(pos))) break; throw new Error('Expression non comprise près de « ' + s.slice(pos, pos + 12).trim() + ' »'); }
+      pos = re.lastIndex;
+      if (m[1]) out.push({ t: 'ref', key: m[3] ? m[2] + '.' + m[3] : m[2] });
+      else if (m[4]) out.push({ t: 'ref', key: m[5] });
+      else if (m[6] !== undefined) out.push({ t: 'num', v: Number(m[6]) });
+      else out.push({ t: 'op', v: m[7] });
+    }
+    return out;
+  }
+
+  // Compile « #{A} + #{B} * 2 » en { refs, fn(valeurs) }. Pas d'eval.
+  DHA.compileValueExpr = (str) => {
+    const toks = tokenizeExpr(str);
+    if (!toks.length) throw new Error('Expression vide');
+    let p = 0;
+    const refs = [];
+    const peek = () => toks[p];
+    function prim() {
+      const t = toks[p++];
+      if (!t) throw new Error('Expression incomplète');
+      if (t.t === 'num') return () => t.v;
+      if (t.t === 'ref') { if (refs.indexOf(t.key) < 0) refs.push(t.key); return (v) => { const x = v[t.key]; return x === undefined ? 0 : x; }; }
+      if (t.v === '(') { const e = add(); const c = toks[p++]; if (!c || c.v !== ')') throw new Error('Parenthèse non fermée'); return e; }
+      if (t.v === '-') { const e = prim(); return (v) => -e(v); }
+      if (t.v === '+') return prim();
+      throw new Error('Symbole inattendu « ' + t.v + ' »');
+    }
+    function mul() {
+      let l = prim();
+      while (peek() && peek().t === 'op' && (peek().v === '*' || peek().v === '/')) {
+        const o = toks[p++].v; const r = prim(); const a = l;
+        l = o === '*' ? (v) => a(v) * r(v) : (v) => { const d = r(v); return d === 0 ? NaN : a(v) / d; };
+      }
+      return l;
+    }
+    function add() {
+      let l = mul();
+      while (peek() && peek().t === 'op' && (peek().v === '+' || peek().v === '-')) {
+        const o = toks[p++].v; const r = mul(); const a = l;
+        l = o === '+' ? (v) => a(v) + r(v) : (v) => a(v) - r(v);
+      }
+      return l;
+    }
+    const fn = add();
+    if (p < toks.length) throw new Error('Expression non comprise près de « ' + (toks[p].v !== undefined ? toks[p].v : '…') + ' »');
+    if (!refs.length) throw new Error('Aucune donnée référencée (utilisez #{identifiant} ou I{identifiant})');
+    return { refs, fn };
+  };
+
+  DHA.valueCompare = (l, op, r) => {
+    if (!isFinite(l) || !isFinite(r)) return null;
+    const eps = 1e-9 * Math.max(1, Math.abs(l), Math.abs(r));
+    switch (op) {
+      case '<=': return l <= r + eps;
+      case '>=': return l >= r - eps;
+      case '<': return l < r;
+      case '>': return l > r;
+      case '==': return Math.abs(l - r) <= eps;
+      case '!=': return Math.abs(l - r) > eps;
+      default: throw new Error('Opérateur inconnu');
+    }
+  };
+
+  const splitList = (s) => String(s || '').split(/[\s,;]+/).filter(Boolean);
+
+  // Évalue une règle de valeurs. api(path) renvoie le JSON (GET uniquement).
+  DHA.evalValueRule = async (api, rule, opts) => {
+    opts = opts || {};
+    const L = DHA.compileValueExpr(rule.gauche), R = DHA.compileValueExpr(rule.droite);
+    const op = rule.op || '<=';
+    if (!VAL_OPS[op]) throw new Error('Opérateur inconnu');
+    const refs = Array.from(new Set(L.refs.concat(R.refs)));
+    const pe = splitList(rule.periodes || 'LAST_12_MONTHS'), ou = splitList(rule.ou || 'USER_ORGUNIT_CHILDREN');
+    if (!pe.length || !ou.length) throw new Error('Période et unités d’organisation requises');
+    const q = 'analytics.json?dimension=dx:' + refs.join(';') + '&dimension=pe:' + pe.join(';') + '&dimension=ou:' + ou.join(';') + '&skipMeta=false&displayProperty=NAME&skipRounding=true';
+    const res = await api(q);
+    const H = (res.headers || []).map((h) => h.name);
+    const ix = { dx: H.indexOf('dx'), pe: H.indexOf('pe'), ou: H.indexOf('ou'), v: H.indexOf('value') };
+    if (ix.dx < 0 || ix.pe < 0 || ix.ou < 0 || ix.v < 0) throw new Error('Réponse analytics inattendue');
+    const items = (res.metaData && res.metaData.items) || {};
+    const nm = (id) => (items[id] && items[id].name) || id;
+    const cells = new Map();
+    (res.rows || []).forEach((r) => {
+      const k = r[ix.ou] + '|' + r[ix.pe];
+      let o = cells.get(k);
+      if (!o) cells.set(k, (o = { ou: r[ix.ou], pe: r[ix.pe], v: {} }));
+      o.v[r[ix.dx]] = Number(r[ix.v]);
+    });
+    const viol = [];
+    let compared = 0, skipped = 0;
+    cells.forEach((c) => {
+      const l = L.fn(c.v), r = R.fn(c.v);
+      const ok = DHA.valueCompare(l, op, r);
+      if (ok === null) { skipped++; return; }
+      compared++;
+      if (!ok) viol.push({ ou: c.ou, ouName: nm(c.ou), pe: c.pe, peName: nm(c.pe), l, r });
+    });
+    viol.sort((a, b) => a.ouName.localeCompare(b.ouName, 'fr') || a.pe.localeCompare(b.pe));
+    const cap = opts.cap || 2000;
+    return { n: viol.length, compared, skipped, capped: viol.length > cap, rows: viol.slice(0, cap), at: new Date().toISOString() };
+  };
+
+  DHA.fmtNum = (v) => (Math.round(v * 100) / 100).toLocaleString('fr-FR');
+  // Constats d'une règle de valeurs déjà évaluée.
+  DHA.valueFindings = (rule, res) => res.rows.map((x) => ({
+    rule: rule.id, ruleName: rule.nom || 'Règle de valeurs', sev: rule.gravite || 'info', type: 'valeur', id: x.ou + '|' + x.pe,
+    name: x.ouName + ' · ' + x.peName, msg: (rule.message ? rule.message + ' : ' : '') + DHA.fmtNum(x.l) + ' ' + rule.op + ' ' + DHA.fmtNum(x.r) + ' est faux', custom: true, valeurs: true,
+  }));
 
   /* ---------------- exécution ---------------- */
 
@@ -809,6 +992,90 @@
   };
 
   /* Dépendants directs et indirects (à travers les formules d'autres indicateurs) d'une liste d'identifiants */
+
+  /* ------------------------------------------------------------------ */
+  /* Comparaison de deux objets d'un même instantané                    */
+  /* ------------------------------------------------------------------ */
+
+  // Clé d'une formule : espaces retirés et termes additifs de premier niveau triés (l'ordre des termes est ignoré).
+  function formulaKey(expr) {
+    const s = normFormula(expr);
+    const terms = [];
+    let depth = 0, cur = '';
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (ch === '(') depth++;
+      if (ch === ')') depth--;
+      if (depth === 0 && (ch === '+' || ch === '-') && cur) { terms.push(cur); cur = ch === '-' ? '-' : ''; continue; }
+      cur += ch;
+    }
+    if (cur) terms.push(cur);
+    return terms.sort().join('|');
+  }
+  DHA.formulaKey = formulaKey;
+
+  const CMP_FIELDS = {
+    indicators: [['name', 'Nom'], ['shortName', 'Nom court'], ['code', 'Code'], ['description', 'Description'], ['indicatorType.name', "Type d'indicateur"], ['decimals', 'Décimales'], ['annualized', 'Annualisé'], ['numerator', 'Numérateur'], ['denominator', 'Dénominateur'], ['indicatorGroups.name', "Groupes d'indicateurs"]],
+    dataElements: [['name', 'Nom'], ['shortName', 'Nom court'], ['code', 'Code'], ['description', 'Description'], ['domainType', 'Domaine'], ['valueType', 'Type de valeur'], ['aggregationType', "Type d'agrégation"], ['categoryCombo.name', 'Ventilation (catégories)'], ['zeroIsSignificant', 'Zéro significatif'], ['optionSet.name', "Jeu d'options"], ['dataElementGroups.name', "Groupes d'éléments"]],
+  };
+  const SOFT = new Set(['created', 'lastUpdated']);
+
+  DHA.compareObjects = function (snap, idx, idA, idB) {
+    const ra = idx.byId.get(idA), rb = idx.byId.get(idB);
+    if (!ra || !rb) return { error: !ra && !rb ? 'Aucun des deux identifiants ne figure dans l\'instantané.' : `L'identifiant ${!ra ? idA : idB} ne figure pas dans l'instantané.` };
+    if (ra.type !== rb.type) return { error: 'Les deux objets ne sont pas du même type : une comparaison champ par champ ne serait pas pertinente.' };
+    const defs = CMP_FIELDS[ra.type];
+    if (!defs) return { error: 'Seuls les indicateurs et les éléments de données peuvent être comparés pour le moment.' };
+    const dsName = new Map((snap.data.dataSets || []).map((d) => [d.id, d.name]));
+    const forms = (o) => (o.dataSetElements || []).map((x) => dsName.get(x.dataSet && x.dataSet.id) || (x.dataSet && x.dataSet.id)).filter(Boolean).sort().join('; ');
+    const val = (o, k) => { const v = getPath(o, k); return v === undefined || v === null ? '' : String(v); };
+    const fields = defs.map(([k, label]) => {
+      const a = val(ra.obj, k), b = val(rb.obj, k);
+      const unread = ra.obj[k.split('.')[0]] === undefined && rb.obj[k.split('.')[0]] === undefined;
+      return { key: k, label, a, b, same: a === b, unread };
+    });
+    if (ra.type === 'dataElements') {
+      const a = forms(ra.obj), b = forms(rb.obj);
+      fields.push({ key: 'forms', label: 'Formulaires', a, b, same: a === b, unread: false });
+    }
+    let formula = null;
+    if (ra.type === 'indicators') {
+      const na = ra.obj.numerator, nb = rb.obj.numerator, da = ra.obj.denominator, db = rb.obj.denominator;
+      const exact = normFormula(na) === normFormula(nb) && normFormula(da) === normFormula(db);
+      const equiv = formulaKey(na) === formulaKey(nb) && formulaKey(da) === formulaKey(db);
+      const sameType = val(ra.obj, 'indicatorType.id') === val(rb.obj, 'indicatorType.id') && val(ra.obj, 'indicatorType.name') === val(rb.obj, 'indicatorType.name');
+      formula = { exact, equiv, sameType };
+    }
+    const dA = DHA.targetDeps(idx, [idA])[0], dB = DHA.targetDeps(idx, [idB])[0];
+    const key = (u) => u.t + '|' + u.id;
+    const mapB = new Map(dB.direct.map((u) => [key(u), u]));
+    const mapA = new Map(dA.direct.map((u) => [key(u), u]));
+    const deps = {
+      onlyA: dA.direct.filter((u) => !mapB.has(key(u))),
+      onlyB: dB.direct.filter((u) => !mapA.has(key(u))),
+      common: dA.direct.filter((u) => mapB.has(key(u))),
+      dashA: dA.dashboards, dashB: dB.dashboards,
+    };
+    const hard = fields.filter((f) => !f.unread);
+    const nSame = hard.filter((f) => f.same).length, nDiff = hard.length - nSame;
+    let verdict;
+    if (ra.type === 'indicators') {
+      if (formula.exact && formula.sameType) verdict = nDiff === 0 ? 'identiques sur tous les champs lus' : 'même formule et même type, mais ' + nDiff + ' champ(s) différent(s) (nom, groupes, etc.)';
+      else if (formula.equiv && formula.sameType) verdict = "formules équivalentes (l'ordre des termes est ignoré), mais écrites différemment";
+      else verdict = 'formules différentes : ce ne sont pas des doublons';
+    } else {
+      const core = ['domainType', 'valueType', 'aggregationType', 'categoryCombo.name'].every((k) => (fields.find((f) => f.key === k) || { same: true }).same);
+      const nameSame = (fields.find((f) => f.key === 'name') || {}).same;
+      verdict = nDiff === 0 ? 'identiques sur tous les champs lus' : nameSame ? 'même nom, autres champs différents' : core ? 'même configuration technique, mais noms différents : ce sont deux éléments distincts' : 'éléments différents (nom et configuration)';
+    }
+    return {
+      type: ra.type, a: { id: idA, name: ra.obj.name }, b: { id: idB, name: rb.obj.name },
+      fields, formula, deps, nSame, nDiff, verdict,
+      info: { aCreated: ra.obj.created || '', bCreated: rb.obj.created || '', aUpdated: ra.obj.lastUpdated || '', bUpdated: rb.obj.lastUpdated || '' },
+      usesA: dA.direct.length, usesB: dB.direct.length,
+    };
+  };
+
   DHA.targetDeps = function (idx, ids) {
     const ORDER = ['visualisation', 'carte', "visualisation d'événements", 'indicateur (formule)', 'règle de validation', 'prédicteur'];
     return ids.map((id) => {

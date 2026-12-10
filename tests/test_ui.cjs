@@ -61,6 +61,21 @@ const snap = { meta: { tool: 'x', toolVersion: '0.1.0', takenAt: new Date().toIS
     b1().click(); assert.strictEqual(ctl.state.f.side, !s0, 'liste des règles bascule (1)');
     b1().click(); assert.strictEqual(ctl.state.f.side, s0, 'liste des règles bascule (2)');
     b1().click(); b1().click(); }
+  // comparaison de deux objets
+  ctl.go('cmp');
+  { const ids = ctl.state.snap.data.indicators.map((x) => x.id);
+    box.querySelector('#cmpa').value = ids[0]; box.querySelector('#cmpa').dispatchEvent(new w.Event('input', { bubbles: true }));
+    box.querySelector('#cmpb').value = ids[1]; box.querySelector('#cmpb').dispatchEvent(new w.Event('input', { bubbles: true }));
+    box.querySelector('button[data-a="cmprun"]').click();
+    assert.ok(box.querySelector('#cres').textContent.includes('Conclusion'), 'conclusion de comparaison');
+    assert.ok(box.querySelectorAll('#cres tbody tr').length >= 5, 'tableau de champs');
+    box.querySelector('button[data-a="cmphtml"]').click();
+    assert.ok(downloads.some((d) => d.name && d.name.startsWith('comparaison_')), 'export comparaison');
+    box.querySelector('#cmpb').value = 'IdentifiantInconnu'; box.querySelector('#cmpb').dispatchEvent(new w.Event('input', { bubbles: true }));
+    box.querySelector('button[data-a="cmprun"]').click();
+    assert.ok(box.textContent.includes('introuvable'), 'message si objet introuvable');
+  }
+  ctl.go('find');
   // export HTML des constats
   const nDl = downloads.length;
   box.querySelector('button[data-a="frpt"]').click();
@@ -68,7 +83,7 @@ const snap = { meta: { tool: 'x', toolVersion: '0.1.0', takenAt: new Date().toIS
   assert.ok(downloads.length > nDl, 'rapport HTML déclenché');
   // ordre des onglets
   const tabs = [...box.querySelectorAll('.tab')].map((x) => x.textContent.replace(/\s*\(.*/, ''));
-  assert.deepStrictEqual(tabs, ['Instantané', 'Règles', 'Constats', 'Recherche', 'Dépendances', 'Liste ciblée', 'Plan', 'Comparer', 'Aide'], 'ordre des onglets');
+  assert.deepStrictEqual(tabs, ['Instantané', 'Règles', 'Constats', 'Recherche', 'Dépendances', 'Comparer', 'Liste ciblée', 'Plan', 'Avant / après', 'Aide'], 'ordre des onglets');
   assert.ok(!/UNIS|interne/i.test(box.textContent), 'aucune mention superflue');
   // recherche globale
   ctl.go('srch');
@@ -203,7 +218,11 @@ const snap = { meta: { tool: 'x', toolVersion: '0.1.0', takenAt: new Date().toIS
   box.querySelector('input[data-a="toggle"][data-v="R01"]').dispatchEvent(new w.Event('change', { bubbles: true }));
   await new Promise((r) => setTimeout(r, 30));
   assert.ok(!ctl.state.stats.some((s) => s.id === 'R01'), 'R01 désactivée');
-  box.querySelector('#rn').value = 'Nom sans underscore'; box.querySelector('#rc').value = 'name'; box.querySelector('#ro').value = 'ne_correspond_pas'; box.querySelector('#rv').value = '^[A-Z]_'; box.querySelector('#rg').value = 'haute';
+  box.querySelector('#rn').value = 'Nom sans underscore'; box.querySelector('#rg').value = 'haute';
+  { const row = box.querySelector('[data-cond]'); row.querySelector('[data-k="champ"]').value = 'name'; row.querySelector('[data-k="op"]').value = 'ne_correspond_pas'; row.querySelector('[data-k="valeur"]').value = '^[A-Z]_'; }
+  box.querySelector('button[data-a="rftest"]').click();
+  assert.ok(/objet\(s\) correspondent/.test(box.textContent), 'test de la règle');
+  box.querySelector('#rn').value = 'Nom sans underscore'; box.querySelector('#rg').value = 'haute';
   box.querySelector('button[data-a="addrule"]').click();
   await new Promise((r) => setTimeout(r, 30));
   assert.ok(ctl.state.stats.some((s) => s.id === 'P1' && s.n === 1), 'règle perso appliquée: ' + JSON.stringify(ctl.state.stats.filter(s => s.custom)));
@@ -239,5 +258,32 @@ const snap = { meta: { tool: 'x', toolVersion: '0.1.0', takenAt: new Date().toIS
   assert.strictEqual(c2.state.snap && c2.state.snap.data.indicators.length, 3, 'extraction via api simulée');
   assert.ok(calls.every((c) => /^[\w/]+\.json\?/.test(c)), 'GET uniquement');
   assert.ok(root2.textContent.includes("Aucune modification n'a été apportée"), 'message de fin');
+  // règle de valeurs (mode DHIS2, api simulée analytics)
+  {
+    const calls2 = [];
+    const api2 = async (p) => {
+      calls2.push(p);
+      if (/^analytics\.json/.test(p)) return { headers: [{ name: 'dx' }, { name: 'pe' }, { name: 'ou' }, { name: 'value' }], metaData: { items: { O1: { name: 'Formation 1' } } }, rows: [['AAA', '202401', 'O1', '10'], ['BBB', '202401', 'O1', '8']] };
+      return api(p);
+    };
+    const r5 = w.document.createElement('div'); w.document.body.appendChild(r5);
+    const c5 = w.DHA.mountUI(r5, { mode: 'dhis', api: api2, baseUrl: 'https://x/dhis', onClose: () => {} });
+    c5.state.snap = null;
+    r5.querySelector('button[data-a="extract"]').click();
+    await new Promise((r) => setTimeout(r, 400));
+    r5.querySelector('button[data-a="tab"][data-v="rules"]').click();
+    const sel = r5.querySelector('#rt'); sel.value = 'valeurs'; sel.dispatchEvent(new w.Event('change', { bubbles: true }));
+    assert.ok(r5.querySelector('#rgau'), 'formulaire de valeurs affiché');
+    r5.querySelector('#rn').value = 'A <= B';
+    r5.querySelector('#rgau').value = '#{AAA}'; r5.querySelector('#rdro').value = '#{BBB}';
+    r5.querySelector('button[data-a="rftest"]').click();
+    await new Promise((r) => setTimeout(r, 50));
+    assert.ok(r5.textContent.includes('1 violation(s)'), 'test de la règle de valeurs');
+    r5.querySelector('button[data-a="addrule"]').click();
+    await new Promise((r) => setTimeout(r, 100));
+    assert.ok(c5.state.findings.some((f) => f.valeurs && f.name.includes('Formation 1')), 'constat de valeurs fusionné');
+    assert.ok(c5.state.stats.some((s2) => s2.custom && s2.n === 1), 'statistique de règle');
+    assert.ok(calls2.every((c) => /^[\w/]+\.json\?/.test(c)), 'GET uniquement');
+  }
   console.log('OK UI : tous les contrôles passent');
 })().catch((e) => { console.error('ÉCHEC UI', e.stack || e); process.exit(1); });

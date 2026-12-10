@@ -70,6 +70,31 @@ res = DHA.analyze({ data }, { customRules: [{ id: 'P1', nom: 'Pas de code', type
 assert.deepStrictEqual(res.findings.filter((f) => f.rule === 'P1').map((f) => f.id), ['I000000004'], 'règle perso vide');
 assert.strictEqual(res.findings.filter((f) => f.rule === 'P2').length, 4, 'règle perso égal (champ imbriqué)');
 assert.ok(res.stats.some((s) => s.id === 'P1' && s.n === 1));
+// règles personnalisées avancées : conditions multiples, liste, cibles, champs calculés
+{
+  const run = (r) => DHA.analyze({ data }, { customRules: [Object.assign({ id: 'PX', nom: 'x', gravite: 'info', actif: true }, r)] }).findings.filter((f) => f.rule === 'PX').map((f) => f.id).sort();
+  assert.deepStrictEqual(run({ type: 'dataElements', conditions: [{ champ: 'calc.formulaires', op: 'egal', valeur: '0' }] }), ['DE000000003'], 'champ calculé : formulaires');
+  assert.deepStrictEqual(run({ type: 'dataElements', combine: 'et', conditions: [{ champ: 'name', op: 'contient', valeur: 'de' }, { champ: 'calc.formulaires', op: 'egal', valeur: '0' }] }), ['DE000000003'], 'ET');
+  assert.deepStrictEqual(run({ type: 'dataElements', combine: 'ou', conditions: [{ champ: 'id', op: 'dans_liste', valeur: 'DE000000001, DE000000002' }, { champ: 'calc.formulaires', op: 'egal', valeur: '0' }] }), ['DE000000001', 'DE000000002', 'DE000000003'], 'OU et liste');
+  assert.deepStrictEqual(run({ type: 'dataElements', cibles: 'DE000000001\nDE000000003', conditions: [{ champ: 'code', op: 'vide' }] }), ['DE000000001', 'DE000000003'], 'limitée à des identifiants');
+  assert.deepStrictEqual(run({ type: 'dataElements', conditions: [{ champ: 'id', op: 'pas_dans_liste', valeur: 'DE000000001 DE000000002' }] }), ['DE000000003'], 'pas dans la liste');
+  const used = run({ type: 'indicators', conditions: [{ champ: 'calc.usages', op: 'sup', valeur: '0' }] });
+  assert.ok(used.includes('I000000001') && !used.includes('I000000004'), 'comparaison numérique sur les usages');
+  assert.strictEqual(run({ type: 'indicators', conditions: [{ champ: 'indicatorGroups.name', op: 'egal', valeur: 'g' }] }).length, 7, 'chemin à travers une liste');
+  assert.strictEqual(run({ type: 'dataSets', conditions: [{ champ: 'name', op: 'contient', valeur: 'SMI' }] }).length, 1, 'type formulaire');
+}
+// comparaison de deux objets
+{
+  const idx = DHA.analyze({ data }, {}).idx;
+  const c12 = DHA.compareObjects({ data }, idx, 'I000000001', 'I000000002');
+  assert.ok(c12.formula.exact && c12.formula.sameType, 'formules identiques (I1, I2)');
+  const c13 = DHA.compareObjects({ data }, idx, 'I000000001', 'I000000003');
+  assert.ok(!c13.formula.exact && !c13.formula.equiv, 'formules différentes (I1, I3)');
+  assert.ok(DHA.compareObjects({ data }, idx, 'I000000001', 'DE000000001').error, 'types différents refusés');
+  assert.ok(DHA.compareObjects({ data }, idx, 'I000000001', 'Inconnu').error, 'identifiant inconnu');
+  assert.strictEqual(DHA.formulaKey('#{b} + #{a}'), DHA.formulaKey('#{a}+#{b}'), "ordre des termes ignoré");
+  assert.notStrictEqual(DHA.formulaKey('#{a}-#{b}'), DHA.formulaKey('#{b}-#{a}'), 'soustraction non commutative');
+}
 // CSV
 const csv = DHA.toCsv(res.findings.slice(0, 2), [{ label: 'Règle', key: 'rule' }, { label: 'Nom', key: 'name' }]);
 assert.ok(csv.startsWith('﻿Règle;Nom'));
@@ -107,3 +132,34 @@ assert.strictEqual(d.indicators.added.length, 1); assert.strictEqual(d.indicator
   assert.ok(calls.every((c) => /^[\w/]+\.json\?/.test(c)), 'chemins attendus');
   console.log('OK : %d contrôles, %d requêtes simulées', 37, calls.length);
 })().catch((e) => { console.error('ÉCHEC', e); process.exit(1); });
+
+// ---- règles de valeurs ----
+(async () => {
+  const E = DHA.compileValueExpr('#{A} + #{B.c1} * 2');
+  assert.deepStrictEqual(E.refs, ['A', 'B.c1']);
+  assert.strictEqual(E.fn({ A: 1, 'B.c1': 3 }), 7);
+  assert.strictEqual(E.fn({ 'B.c1': 3 }), 6);
+  assert.ok(isNaN(DHA.compileValueExpr('#{A}/#{B}').fn({ A: 1, B: 0 })));
+  assert.throws(() => DHA.compileValueExpr('#{A} +'));
+  assert.throws(() => DHA.compileValueExpr('3 + 4'));
+  assert.strictEqual(DHA.valueCompare(1, '<=', 1.0000000001), true);
+  assert.strictEqual(DHA.valueCompare(2, '<=', 1), false);
+  assert.strictEqual(DHA.valueCompare(NaN, '<=', 1), null);
+  assert.strictEqual(DHA.dhisOp('less_than_or_equal_to'), '<=');
+  let called = '';
+  const api = async (q) => {
+    called = q;
+    return {
+      headers: [{ name: 'dx' }, { name: 'pe' }, { name: 'ou' }, { name: 'value' }],
+      metaData: { items: { O1: { name: 'Formation 1' }, O2: { name: 'Formation 2' }, '202401': { name: 'Janvier 2024' } } },
+      rows: [['A', '202401', 'O1', '10'], ['B', '202401', 'O1', '8'], ['A', '202401', 'O2', '5'], ['B', '202401', 'O2', '9'], ['A', '202402', 'O2', '0']],
+    };
+  };
+  const rule = { id: 'P1', nom: 't', type: 'valeurs', gauche: '#{A}', op: '<=', droite: '#{B}', periodes: 'LAST_12_MONTHS', ou: 'LEVEL-3', gravite: 'haute' };
+  const res = await DHA.evalValueRule(api, rule);
+  assert.ok(/analytics\.json\?dimension=dx:A;B&dimension=pe:LAST_12_MONTHS&dimension=ou:LEVEL-3/.test(called));
+  assert.strictEqual(res.n, 1); assert.strictEqual(res.rows[0].ouName, 'Formation 1'); assert.strictEqual(res.compared, 3);
+  const fl = DHA.valueFindings(rule, res);
+  assert.strictEqual(fl[0].type, 'valeur'); assert.ok(/10 <= 8 est faux/.test(fl[0].msg));
+  console.log('règles de valeurs : ok');
+})().catch((e) => { console.error(e); process.exit(1); });
