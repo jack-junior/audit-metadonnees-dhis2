@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "Audit des métadonnées DHIS2",
+  "version": "0.3.0",
+  "description": "Instantané de la configuration de DHIS2, contrôles de cohérence, dépendances et comparaison avant/après. Lecture seule.",
+  "permissions": ["storage"],
+  "host_permissions": ["https://raw.githubusercontent.com/*"],
+  "icons": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" },
+  "action": { "default_title": "Audit des métadonnées DHIS2", "default_icon": { "16": "icons/icon16.png", "32": "icons/icon32.png" } },
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["https://*/*dhis-web-*"],
+      "js": ["src/engine.js", "src/ui.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

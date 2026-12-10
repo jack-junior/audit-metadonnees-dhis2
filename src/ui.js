@@ -1,0 +1,1262 @@
+/*
+ * Audit des métadonnées DHIS2 - interface
+ * Partagée entre l'extension (panneau dans DHIS2) et la page hors ligne.
+ * Aucune écriture dans DHIS2 : l'interface ne sait que lire.
+ */
+(function (g) {
+  'use strict';
+  const DHA = g.DHA;
+
+  const esc = (s) => String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  /* ----------------------------- logo ----------------------------- */
+  DHA.logo = function (px) {
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="${px}" height="${px}" aria-hidden="true" style="flex:none"><rect width="128" height="128" rx="26" fill="#1d4f91"/><g stroke="#fff" stroke-width="4.2" stroke-linecap="round"><path d="M64 30L38 64"/><path d="M64 30L90 64"/><path d="M38 64L24 98"/><path d="M38 64L52 98"/><path d="M90 64L76 98"/><path d="M90 64L104 98"/></g><circle cx="64" cy="30" r="11" fill="#fff"/><circle cx="38" cy="64" r="9" fill="#fff"/><circle cx="90" cy="64" r="9" fill="#fff"/><circle cx="24" cy="98" r="7" fill="#fff"/><circle cx="52" cy="98" r="7" fill="#fff"/><circle cx="76" cy="98" r="7" fill="#fff"/><circle cx="104" cy="98" r="8.5" fill="#f2a93b"/></svg>`;
+  };
+
+  const CSS = `
+  :host{all:initial}
+  *{box-sizing:border-box}
+  .dha{font:13px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;color:#1f2933;background:#fff;height:100%;display:flex;flex-direction:column;min-height:0}
+  .hd{display:flex;align-items:center;gap:10px;padding:9px 16px;border-bottom:1px solid #d0d7de;background:#f6f8fa}
+  .hd h1{font-size:15px;margin:0;font-weight:600}
+  .hd .sub{color:#57606a;font-size:12px}
+  .hd .sp{flex:1}
+  .tabs{display:flex;gap:2px;padding:0 12px;border-bottom:1px solid #d0d7de;background:#fff}
+  .tab{appearance:none;border:0;background:none;padding:9px 13px;font:inherit;color:#57606a;cursor:pointer;border-bottom:2px solid transparent}
+  .tab:hover{color:#1f2933}
+  .tab.on{color:#1d4f91;border-bottom-color:#1d4f91;font-weight:600}
+  .bd{flex:1;overflow:auto;padding:14px 16px;min-height:0}
+  button.b,label.b{appearance:none;border:1px solid #c3ccd5;background:#fff;color:#1f2933;border-radius:6px;padding:5px 11px;font:inherit;cursor:pointer;display:inline-block}
+  button.b:hover,label.b:hover{background:#f3f5f7}
+  button.p{background:#1d4f91;border-color:#1d4f91;color:#fff}
+  button.p:hover{background:#173f74}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  input[type=text],input[type=search],select,textarea{font:inherit;border:1px solid #c3ccd5;border-radius:6px;padding:5px 8px;background:#fff;color:inherit;max-width:100%}
+  input[type=file]{display:none}
+  .card{border:1px solid #d0d7de;border-radius:8px;padding:12px 14px;margin-bottom:14px;background:#fff}
+  .card h2{font-size:13px;margin:0 0 8px;font-weight:600}
+  .muted{color:#57606a}
+  .small{font-size:12px}
+  .fbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:8px 0}
+  .flt{display:flex;flex-direction:column;gap:2px}
+  .flt>span{font-size:11px;color:#5b6573}
+  .dd{position:relative}
+  .dd>summary{list-style:none;cursor:pointer;display:inline-block}
+  .dd>summary::-webkit-details-marker{display:none}
+  .dd .menu{position:absolute;right:0;top:calc(100% + 4px);background:#fff;border:1px solid #cfd6de;border-radius:6px;padding:8px;z-index:6;min-width:250px;box-shadow:0 4px 14px rgba(0,0,0,.15);display:flex;flex-direction:column;gap:8px}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0}
+  .grow{flex:1}
+  table{border-collapse:collapse;width:100%}
+  th,td{text-align:left;padding:5px 8px;border-bottom:1px solid #e5e8eb;vertical-align:top}
+  th{font-weight:600;color:#57606a;font-size:12px;background:#f6f8fa;position:sticky;top:0}
+  td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11px;color:#57606a}
+  .badge{display:inline-block;border-radius:10px;padding:1px 8px;font-size:11px;font-weight:600;white-space:nowrap}
+  .haute{background:#fde8e6;color:#9d1c12}
+  .moyenne{background:#fff1cc;color:#7a4f00}
+  .info{background:#eceff3;color:#3d4753}
+  .warn{background:#fff8e1;border:1px solid #f0d98a;border-radius:6px;padding:8px 10px;margin:8px 0}
+  .err{background:#fdecea;border:1px solid #f1b5ae;border-radius:6px;padding:8px 10px;margin:8px 0}
+  .ok{background:#eaf5ec;border:1px solid #b6dcbd;border-radius:6px;padding:8px 10px;margin:8px 0}
+  .chips{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+  .chip{border:1px solid #c3ccd5;border-radius:16px;padding:3px 11px;cursor:pointer;background:#fff;font:inherit;color:inherit}
+  .chip.on{background:#1d4f91;color:#fff;border-color:#1d4f91}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+  .kpi{border:1px solid #e1e5e9;border-radius:6px;padding:8px 10px}
+  .kpi b{display:block;font-size:18px;font-variant-numeric:tabular-nums}
+  .kpi span{color:#57606a;font-size:12px}
+  ul.l{margin:4px 0 4px 18px;padding:0}
+  pre.f{background:#f6f8fa;border:1px solid #e1e5e9;border-radius:6px;padding:8px;white-space:pre-wrap;word-break:break-word;font-size:12px;margin:4px 0}
+
+  /* constats */
+  .split{display:grid;grid-template-columns:290px 1fr;gap:14px;align-items:start}
+  .split.nos{grid-template-columns:1fr}
+  .split.nos .side{display:none}
+  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;flex:none;align-self:center}
+  .dot.haute{background:#d92d20}.dot.moyenne{background:#f79009}.dot.info{background:#98a2ae}
+  .sh{padding:7px 10px;border-bottom:1px solid #e5e8eb;background:#f6f8fa;font-size:12px}
+  @media(max-width:860px){.split{grid-template-columns:1fr}}
+  .side{border:1px solid #d0d7de;border-radius:8px;overflow:auto;max-height:calc(100vh - 175px);background:#fff}
+  .sg{padding:7px 10px 3px;font-size:11px;font-weight:600;color:#57606a;text-transform:uppercase;letter-spacing:.04em;background:#f6f8fa;border-bottom:1px solid #e5e8eb;border-top:1px solid #e5e8eb}
+  .ri{display:flex;gap:8px;width:100%;text-align:left;border:0;border-bottom:1px solid #eef0f2;background:#fff;padding:6px 10px;font:inherit;color:inherit;cursor:pointer;align-items:baseline}
+  .ri:hover{background:#f6f8fa}
+  .ri.on{background:#e8f0fb}
+  .ri .rid{color:#57606a;font-size:11px;width:28px;flex:none}
+  .ri .rn{flex:1}
+  .ri .rc{font-variant-numeric:tabular-nums;color:#1f2933;font-weight:600}
+  .ri.zero .rn,.ri.zero .rc{color:#98a2ae;font-weight:400}
+
+  /* dépendances */
+  .dep{display:grid;grid-template-columns:330px 1fr;gap:14px;height:calc(100vh - 150px);min-height:360px}
+  .dep.col{grid-template-columns:1fr}
+  .dep.col .dlist{display:none}
+  .dlist{display:flex;flex-direction:column;min-height:0;border:1px solid #d0d7de;border-radius:8px;padding:10px;background:#fff}
+  .dlist .row{margin:4px 0}
+  .dlist select{flex:1;min-width:0}
+  .listbox{flex:1;overflow:auto;min-height:0;border-top:1px solid #e5e8eb;margin-top:6px}
+  .li{display:flex;gap:8px;padding:6px 6px;border-bottom:1px solid #eef0f2;cursor:pointer;align-items:flex-start}
+  .li:hover{background:#f6f8fa}
+  .li.sel{background:#e8f0fb}
+  .li .ln{flex:1;min-width:0;word-break:break-word}
+  .li .lm{font-size:11px;color:#57606a}
+  .cnt{font-variant-numeric:tabular-nums;font-size:11px;font-weight:600;background:#eceff3;color:#3d4753;border-radius:10px;padding:1px 7px;flex:none}
+  .cnt.z{background:#f6f8fa;color:#98a2ae;font-weight:400}
+  .cnt.bad{background:#fde8e6;color:#9d1c12}
+  .dmain{display:flex;flex-direction:column;min-height:0;min-width:0;border:1px solid #d0d7de;border-radius:8px;background:#fff}
+  .dh{padding:10px 14px;border-bottom:1px solid #e5e8eb}
+  .dh h2{margin:4px 0 0;font-size:14px;font-weight:600;word-break:break-word}
+  .dbody{flex:1;overflow:auto;padding:12px 14px;min-height:0}
+  .diag{overflow:auto}
+  .diag svg{display:block;margin:0 auto}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;margin-top:10px;font-size:12px;color:#57606a}
+  .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+  .empty{color:#57606a;padding:30px;text-align:center}
+  `;
+
+  const SEV_LABEL = { haute: 'haute', moyenne: 'moyenne', info: 'info' };
+  const PAGE = 100;
+  const DPAGE = 80;
+  const TABS = [['snap', 'Instantané'], ['rules', 'Règles'], ['find', 'Constats'], ['srch', 'Recherche'], ['dep', 'Dépendances'], ['tgt', 'Liste ciblée'], ['plan', 'Plan'], ['diff', 'Comparer'], ['help', 'Aide']];
+  const KEY = 'dha_settings_v1';
+  const NKEY = 'dha_notes_v1';
+  const TKEY = 'dha_target_v1';
+  const DECS = [['garder', 'Garder (doublon de référence)'], ['remplacer', 'Remplacer par celui à garder'], ['supprimer', 'Supprimer'], ['renommer', 'Renommer'], ['manuel', 'Corriger à la main'], ['ignorer', 'Ignorer (accepté tel quel)']];
+  const DEC_LABEL = Object.fromEntries(DECS);
+
+  const store = {
+    async get(k) {
+      try {
+        if (g.chrome && g.chrome.storage && g.chrome.storage.local) {
+          const r = await g.chrome.storage.local.get(k);
+          return r[k];
+        }
+      } catch (e) { /* repli */ }
+      try { return JSON.parse(g.localStorage.getItem(k)); } catch (e) { return undefined; }
+    },
+    async set(k, v) {
+      try {
+        if (g.chrome && g.chrome.storage && g.chrome.storage.local) { await g.chrome.storage.local.set({ [k]: v }); return; }
+      } catch (e) { /* repli */ }
+      try { g.localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* ignoré */ }
+    },
+  };
+
+  function download(name, text, mime) {
+    const b = new Blob([text], { type: mime || 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(b);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  }
+  const stamp = () => new Date().toISOString().slice(0, 16).replace('T', '_').replace(':', 'h');
+  const readJson = (file) =>
+    new Promise((res, rej) => {
+      const fr = new FileReader();
+      fr.onload = () => { try { res(JSON.parse(fr.result)); } catch (e) { rej(new Error("Ce fichier n'est pas un JSON valide.")); } };
+      fr.onerror = () => rej(new Error('Lecture du fichier impossible.'));
+      fr.readAsText(file);
+    });
+
+  const LABELS = {
+    indicators: 'Indicateurs', indicatorGroups: "Groupes d'indicateurs", indicatorTypes: "Types d'indicateurs", dataElements: 'Éléments de données', dataElementGroups: "Groupes d'éléments de données", dataSets: 'Formulaires',
+    visualizations: 'Visualisations', maps: 'Cartes', eventVisualizations: "Visualisations d'événements", dashboards: 'Tableaux de bord', validationRules: 'Règles de validation',
+    predictors: 'Prédicteurs', organisationUnitGroups: "Groupes d'unités d'organisation", categories: 'Catégories', programs: 'Programmes', programIndicators: 'Indicateurs de programme', constants: 'Constantes',
+  };
+
+  /* ------------------------- schéma de dépendances ------------------------- */
+
+  const TYPE_COLOR = {
+    indicateur: '#1d4f91', 'indicateur (formule)': '#1d4f91', 'indicateur de programme': '#1d4f91', 'élément de données': '#2f7d5b', formulaire: '#667085',
+    visualisation: '#b54708', "visualisation d'événements": '#b54708', carte: '#7a3fa0', 'règle de validation': '#a32d4d', 'prédicteur': '#0e7490',
+    'tableau de bord': '#344054', introuvable: '#b42318', constante: '#667085', programme: '#667085', "groupe d'unités d'organisation": '#667085',
+  };
+  const CLICKABLE = new Set(['indicateur', 'indicateur (formule)', 'élément de données']);
+  const trunc = (s, n) => (String(s).length > n ? String(s).slice(0, n - 1) + '…' : String(s));
+
+  function diagram(nb, exp, opts) {
+    opts = opts || {};
+    const NW = 214, NH = 38, GX = 62, GY = 8, LIM = 14, PADX = 14, TOP = 34;
+    const cols = [];
+    if (nb.up.length) cols.push({ k: 'up', title: 'Dépend de', nodes: nb.up });
+    cols.push({ k: 'c', title: 'Sélection', nodes: [nb.center] });
+    if (nb.down.length) cols.push({ k: 'down', title: 'Utilisé par', nodes: nb.down });
+    if (nb.dashboards.length) cols.push({ k: 'dash', title: 'Tableaux de bord', nodes: nb.dashboards });
+    cols.forEach((c) => {
+      const tot = c.nodes.length;
+      const open = !!exp[c.k];
+      c.vis = !opts.all && c.k !== 'c' && tot > LIM && !open ? c.nodes.slice(0, LIM) : c.nodes;
+      c.more = !opts.all && c.k !== 'c' && tot > LIM ? (open ? -1 : tot - LIM) : 0; // -1 : bouton « réduire »
+      c.rows = c.vis.length + (c.more ? 1 : 0);
+    });
+    const maxRows = Math.max(...cols.map((c) => c.rows));
+    const W = PADX * 2 + cols.length * NW + (cols.length - 1) * GX;
+    const H = TOP + maxRows * (NH + GY) + 10;
+    const pos = {};
+    const keyOf = (c, n) => (c.k === 'down' ? n.t + '|' + n.id : c.k === 'c' ? 'c' : n.id);
+    cols.forEach((c, ci) => {
+      const x = PADX + ci * (NW + GX);
+      const y0 = TOP + ((maxRows - c.rows) * (NH + GY)) / 2;
+      c.x = x;
+      c.vis.forEach((n, i) => { pos[keyOf(c, n)] = { x, y: y0 + i * (NH + GY) }; });
+      c.moreY = y0 + c.vis.length * (NH + GY);
+    });
+    const out = [];
+    // liens
+    const edge = (a, b) => {
+      if (!a || !b) return;
+      const x1 = a.x + NW, y1 = a.y + NH / 2, x2 = b.x, y2 = b.y + NH / 2, xm = (x1 + x2) / 2;
+      out.push(`<path d="M${x1} ${y1} C${xm} ${y1} ${xm} ${y2} ${x2} ${y2}" fill="none" stroke="#b8c1cc" stroke-width="1.2"/>`);
+    };
+    const upCol = cols.find((c) => c.k === 'up');
+    const downCol = cols.find((c) => c.k === 'down');
+    if (upCol) upCol.vis.forEach((n) => edge(pos[n.id], pos.c));
+    if (downCol) downCol.vis.forEach((n) => edge(pos.c, pos[n.t + '|' + n.id]));
+    nb.links.forEach(([a, b]) => edge(pos[a], pos[b]));
+    // titres de colonnes
+    cols.forEach((c) => out.push(`<text x="${c.x}" y="18" font-size="11" font-weight="600" fill="#57606a">${esc(c.title)}${c.k !== 'c' ? ' (' + c.nodes.length + ')' : ''}</text>`));
+    // noeuds
+    cols.forEach((c) => {
+      c.vis.forEach((n) => {
+        const p = pos[keyOf(c, n)];
+        const col = TYPE_COLOR[n.t] || '#667085';
+        const click = CLICKABLE.has(n.t) && n.id !== nb.center.id;
+        const center = c.k === 'c';
+        out.push(
+          `<g ${click ? `data-a="node" data-v="${esc(n.id)}" style="cursor:pointer"` : ''}>` +
+            `<title>${esc(n.name)} (${esc(n.t)})${click ? ' - cliquer pour recentrer' : ''}</title>` +
+            `<rect x="${p.x}" y="${p.y}" width="${NW}" height="${NH}" rx="5" fill="${n.broken ? '#fdecea' : center ? '#eef3fb' : '#fff'}" stroke="${n.broken ? '#f1b5ae' : center ? col : '#c3ccd5'}" stroke-width="${center ? 2 : 1}"/>` +
+            `<rect x="${p.x}" y="${p.y}" width="5" height="${NH}" rx="2" fill="${col}"/>` +
+            `<text x="${p.x + 12}" y="${p.y + 16}" font-size="11.5" fill="#1f2933">${esc(trunc(n.name, 31))}</text>` +
+            `<text x="${p.x + 12}" y="${p.y + 30}" font-size="10" fill="#57606a">${esc(n.t)}</text>` +
+          `</g>`
+        );
+      });
+      if (c.more) {
+        const label = c.more > 0 ? `+ ${c.more} autre(s) : afficher` : 'Réduire la liste';
+        out.push(
+          `<g data-a="exp" data-v="${c.k}" style="cursor:pointer"><rect x="${c.x}" y="${c.moreY}" width="${NW}" height="${NH - 8}" rx="5" fill="#f6f8fa" stroke="#98a2ae" stroke-dasharray="4 3"/>` +
+            `<text x="${c.x + NW / 2}" y="${c.moreY + 19}" font-size="11.5" fill="#1d4f91" text-anchor="middle">${esc(label)}</text></g>`
+        );
+      }
+    });
+    const types = [...new Set(cols.flatMap((c) => c.vis.map((n) => n.t)))];
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="system-ui,Segoe UI,Arial,sans-serif" style="max-width:${Math.round(W * 1.25)}px;width:100%;height:auto">${out.join('')}</svg>`;
+    return { svg, w: W, h: H, types };
+  }
+
+  /* ------------------------------- interface ------------------------------- */
+
+  DHA.mountUI = function (root, opt) {
+    opt = opt || {};
+    const S = {
+      tab: 'snap', snap: null, idx: null, findings: [], stats: [], settings: { disabled: [], allowedPrefixes: [], customRules: [] },
+      f: { schemas: true, sev: '', rule: '', type: '', dec: '', q: '', page: 0, side: false, hideZero: true },
+      dep: { kind: 'indicators', q: '', grp: '', use: '', sort: 'nom', page: 0, sel: null, hist: [], collapsed: false, sub: 'schema', exp: {} },
+      tgt: { ids: [], rows: null, use: '', q: '', msg: null }, notes: {}, plan: { sim: null, note: null }, diffNote: null,
+      srch: { q: '', type: '', page: 0 },
+      prev: null, diff: null, dtype: 'indicators', busy: false, prog: '', msg: null,
+    };
+
+    root.innerHTML = '<style>' + CSS + '</style><div class="dha"></div>';
+    const box = root.querySelector('.dha');
+    const $ = (sel) => box.querySelector(sel);
+
+    /* ------------------------- logique ------------------------- */
+
+    async function saveSettings() { await store.set(KEY, S.settings); }
+
+    function run() {
+      if (!S.snap) return;
+      const r = DHA.analyze(S.snap, S.settings);
+      S.findings = r.findings;
+      S.stats = r.stats;
+      S.idx = r.idx;
+      S.f = { sev: '', rule: '', type: '', dec: '', q: '', page: 0, side: S.f.side, hideZero: S.f.hideZero };
+      S.dep.sel = null; S.dep.hist = []; S.dep.exp = {}; S.plan.sim = null; S.diffNote = null; S.tgt.rows = null;
+      S.diff = S.prev ? DHA.diff(S.prev, S.snap) : null;
+    }
+
+    function setSnapshot(snap, tab) {
+      if (!snap || !snap.data || !snap.meta) throw new Error("Ce fichier n'est pas un instantané de cet outil.");
+      S.snap = snap;
+      run();
+      if (tab) S.tab = tab;
+      render();
+    }
+
+    async function extract() {
+      if (!opt.api) return;
+      S.busy = true; S.msg = null; S.prog = 'Démarrage'; render();
+      try {
+        const snap = await DHA.extract(opt.api, opt.baseUrl || '', (k, done, total) => {
+          S.prog = `${LABELS[k] || k} : ${done}${total ? ' / ' + total : ''}`;
+          const el = $('#prog');
+          if (el) el.textContent = S.prog;
+        });
+        S.busy = false; S.prog = '';
+        const bad = Object.keys(snap.meta.failures || {}).length + Object.keys(snap.meta.errors || {}).length;
+        S.msg = bad ? { k: 'warn', t: 'Lecture terminée, avec des parties incomplètes (détail ci-dessous).' } : { k: 'ok', t: "Lecture terminée. Aucune modification n'a été apportée à DHIS2." };
+        setSnapshot(snap, 'snap');
+      } catch (e) {
+        S.busy = false; S.prog = '';
+        S.msg = { k: 'err', t: 'Lecture interrompue : ' + (e && e.message ? e.message : e) };
+        render();
+      }
+    }
+
+    const nkey = (f) => f.rule + '|' + f.id;
+    const decOf = (f) => (S.notes[nkey(f)] || {}).d || '';
+    const decOk = (f) => !S.f.dec || (S.f.dec === '_none' ? !decOf(f) : decOf(f) === S.f.dec);
+
+    function filtered() {
+      const q = S.f.q.trim().toLowerCase();
+      return S.findings.filter((f) => (!S.f.sev || f.sev === S.f.sev) && (!S.f.rule || f.rule === S.f.rule) && (!S.f.type || f.type === S.f.type) && decOk(f) && (!q || (f.name + ' ' + f.msg + ' ' + f.id).toLowerCase().includes(q)));
+    }
+
+    /* ------------------------- rendu ------------------------- */
+
+    function render() {
+      let body;
+      if (S.tab === 'snap') body = vSnap();
+      else if (S.tab === 'rules') body = vRules();
+      else if (S.tab === 'help') body = vHelp();
+      else if (!S.snap) body = vNoSnap();
+      else body = S.tab === 'find' ? vFind() : S.tab === 'plan' ? vPlan() : S.tab === 'tgt' ? vTgt() : S.tab === 'srch' ? vSrch() : S.tab === 'dep' ? vDep() : vDiff();
+      box.innerHTML = `
+        <div class="hd">
+          ${DHA.logo(26)}
+          <h1>Audit des métadonnées DHIS2</h1>
+          <span class="sub">Lecture seule</span>
+          <span class="sp"></span>
+          ${opt.onClose ? '<button class="b" data-a="close">Fermer</button>' : ''}
+        </div>
+        ${updBanner()}
+        <div class="tabs">${TABS.map(([k, l]) => `<button class="tab ${S.tab === k ? 'on' : ''}" data-a="tab" data-v="${k}">${l}${k === 'find' && S.snap ? ' (' + S.findings.length.toLocaleString('fr-FR') + ')' : ''}</button>`).join('')}</div>
+        <div class="bd" id="bd">${body}</div>`;
+      if (S.snap && S.tab === 'find') { drawFindSide(); drawFindings(); }
+      if (S.snap && S.tab === 'dep') { drawDepRows(); drawDepMain(); }
+      if (S.snap && S.tab === 'tgt') drawTgt();
+      if (S.snap && S.tab === 'srch') drawSrch();
+    }
+
+    /* ----- mises à jour de l'extension ----- */
+    const verNum = (v) => String(v || '0').split('.').map((x) => parseInt(x, 10) || 0);
+    const verGt = (a, b) => { const x = verNum(a), y = verNum(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
+    function updBanner() {
+      const i = S.upd;
+      if (!i || S.updHidden) return '';
+      const notes = Array.isArray(i.notes) && i.notes.length ? `<ul class="l" style="margin:4px 0 0">${i.notes.slice(0, 6).map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : '';
+      const link = i.download && /^https:\/\//.test(i.download) ? `<a class="b p" href="${esc(i.download)}" target="_blank" rel="noopener">Télécharger la nouvelle version</a>` : '';
+      return `<div class="warn" style="margin:8px 12px"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span><b>Une nouvelle version de l'outil est disponible</b> (${esc(i.version)}, installée : ${esc(DHA.VERSION)}).</span><span class="sp"></span>${link}<button class="b" data-a="updhide">Plus tard</button></div>${notes}<div class="small muted" style="margin-top:4px">Pour l'installer : remplacer le dossier de l'extension par la nouvelle version, puis recharger l'extension dans chrome://extensions.</div></div>`;
+    }
+    if (opt.checkUpdate) {
+      opt.checkUpdate().then((i) => { if (i && i.version && verGt(i.version, DHA.VERSION)) { S.upd = i; render(); } }).catch(() => {});
+    }
+
+    const vNoSnap = () => '<div class="warn">Aucun instantané chargé. Utilisez l\'onglet « Instantané » pour lire DHIS2 ou charger un fichier.</div>';
+
+    function vSnap() {
+      const m = S.snap && S.snap.meta;
+      const msg = S.msg ? `<div class="${S.msg.k}">${esc(S.msg.t)}</div>` : '';
+      let info = '';
+      if (m) {
+        const fails = Object.entries(m.failures || {}).map(([k, n]) => `<li>${esc(LABELS[k] || k)} : ${n} objet(s) illisible(s) (erreur du serveur)</li>`);
+        const errs = Object.entries(m.errors || {}).map(([k, e]) => `<li>${esc(LABELS[k] || k)} : non lu (${esc(e)})</li>`);
+        info = `
+          <div class="card"><h2>Instantané chargé</h2>
+            <table><tbody>
+              <tr><th style="width:190px">Date de lecture</th><td>${esc(new Date(m.takenAt).toLocaleString('fr-FR'))}</td></tr>
+              <tr><th>Source</th><td>${esc(m.source || 'fichier')}</td></tr>
+              <tr><th>Version de DHIS2</th><td>${esc(m.dhis2Version || 'non disponible')}</td></tr>
+            </tbody></table>
+            <div class="grid" style="margin-top:10px">${Object.entries(m.counts || {}).map(([k, n]) => `<div class="kpi"><b>${n.toLocaleString('fr-FR')}</b><span>${esc(LABELS[k] || k)}</span></div>`).join('')}</div>
+            ${fails.length || errs.length ? `<div class="warn"><b>Lecture incomplète</b><ul class="l">${fails.join('')}${errs.join('')}</ul><div class="small">Les constats qui reposent sur ces éléments peuvent être incomplets.</div></div>` : ''}
+          </div>`;
+      }
+      return `
+        ${msg}
+        <div class="card">
+          <h2>Lecture de l'instance</h2>
+          ${opt.api
+            ? `<p class="muted">Récupère la configuration de DHIS2 : indicateurs, éléments de données, groupes, formulaires, visualisations, cartes et tableaux de bord. Les valeurs de santé ne sont pas lues. L'opération prend quelques minutes.</p>
+               <div class="row"><button class="b p" data-a="extract" ${S.busy ? 'disabled' : ''}>${S.busy ? 'Lecture en cours' : 'Lire DHIS2 maintenant'}</button><span id="prog" class="muted">${esc(S.prog)}</span></div>`
+            : '<p class="muted">Cette page analyse un fichier d\'instantané enregistré avec l\'extension.</p>'}
+        </div>
+        <div class="card">
+          <h2>Fichier d'instantané</h2>
+          <div class="row">
+            <button class="b" data-a="save" ${S.snap ? '' : 'disabled'}>Enregistrer l'instantané</button>
+            <label class="b">Charger un instantané<input type="file" accept=".json,application/json" data-a="loadfile"></label>
+          </div>
+          <div class="small muted">Le fichier contient la configuration (noms, formules, relations), sans valeurs rapportées.</div>
+        </div>
+        ${info}`;
+    }
+
+    /* ----- constats ----- */
+
+    function vFind() {
+      const sevN = { haute: 0, moyenne: 0, info: 0 };
+      S.findings.forEach((f) => sevN[f.sev]++);
+      const types = [...new Set(S.findings.map((f) => f.type))].sort((a, b) => a.localeCompare(b, 'fr'));
+      return `
+        <div class="split ${S.f.side ? '' : 'nos'}">
+          <aside class="side" id="fside"></aside>
+          <section style="min-width:0">
+            <div class="fbar">
+              <input type="search" id="fq" data-f="q" placeholder="Rechercher un nom, un message ou un identifiant" value="${esc(S.f.q)}" class="grow">
+              <button class="b" data-a="propose" title="Renseigne une décision par défaut pour les constats affichés qui n'en ont pas : doublons de formule (garder / remplacer) et indicateurs non utilisés (supprimer)">Proposer des décisions</button>
+              <details class="dd">
+                <summary class="b p">Exporter</summary>
+                <div class="menu">
+                  <button class="b" data-a="frpt" title="Rapport lisible avec les dépendances des objets concernés">Rapport (HTML)</button>
+                  <label class="small"><input type="checkbox" data-a="fschem" ${S.f.schemas === false ? '' : 'checked'}> Inclure les schémas (fichier plus lourd)</label>
+                  <button class="b" data-a="csv">Tableau (CSV)</button>
+                </div>
+              </details>
+            </div>
+            ${S.plan.note ? `<div class="${S.plan.note.k}">${esc(S.plan.note.t)}</div>` : ''}
+            <div class="fbar">
+              <label class="flt"><span>Gravité</span><select data-f="sevsel"><option value="">Toutes (${S.findings.length.toLocaleString('fr-FR')})</option>${['haute', 'moyenne', 'info'].map((s) => `<option value="${s}" ${S.f.sev === s ? 'selected' : ''}>${esc(SEV_LABEL[s])} (${sevN[s].toLocaleString('fr-FR')})</option>`).join('')}</select></label>
+              <label class="flt"><span>Règle</span><select data-f="rulesel" id="rulesel" style="max-width:300px"></select></label>
+              <label class="flt"><span>Traitement</span><select data-f="dec"><option value="">Tous</option><option value="_none" ${S.f.dec === '_none' ? 'selected' : ''}>Sans décision</option>${DECS.map(([k, l]) => `<option value="${k}" ${S.f.dec === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+              <label class="flt"><span>Type d'objet</span><select data-f="type"><option value="">Tous</option>${types.map((t) => `<option value="${esc(t)}" ${S.f.type === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
+              <button class="b" data-a="fside" style="align-self:flex-end" title="Afficher ou masquer la liste des règles à gauche">${S.f.side ? 'Masquer' : 'Afficher'} la liste des règles</button>
+            </div>
+            <div id="fres"></div>
+          </section>
+        </div>`;
+    }
+
+    function drawFindSide() {
+      const list = S.stats.filter((s) => !S.f.sev || s.gravite === S.f.sev);
+      const shown = list.filter((s) => !S.f.hideZero || s.n || s.id === S.f.rule);
+      const total = list.reduce((a, s) => a + s.n, 0);
+      const sel = $('#rulesel');
+      if (sel) {
+        sel.innerHTML = `<option value="">Toutes les règles (${total.toLocaleString('fr-FR')})</option>` + shown.map((s) => `<option value="${esc(s.id)}" ${S.f.rule === s.id ? 'selected' : ''}>${esc(s.id)} · ${esc(s.nom)} (${s.n.toLocaleString('fr-FR')})</option>`).join('');
+      }
+      const el = $('#fside');
+      if (!el) return;
+      el.innerHTML = `<div class="sh"><label><input type="checkbox" data-a="hz" ${S.f.hideZero ? 'checked' : ''}> Masquer les règles sans constat</label></div>` +
+        `<button class="ri ${!S.f.rule ? 'on' : ''}" data-a="rule" data-v=""><span class="rid"></span><span class="rn"><b>Toutes les règles</b></span><span class="rc">${total.toLocaleString('fr-FR')}</span></button>` +
+        shown.map((s) => `<button class="ri ${S.f.rule === s.id ? 'on' : ''} ${s.n ? '' : 'zero'}" data-a="rule" data-v="${esc(s.id)}" title="${esc(s.nom)}"><span class="dot ${s.gravite}" title="Gravité ${s.gravite}"></span><span class="rid">${esc(s.id)}</span><span class="rn">${esc(s.nom)}</span><span class="rc">${s.n.toLocaleString('fr-FR')}</span></button>`).join('');
+    }
+
+    function traitCell(f) {
+      const k = nkey(f);
+      const n = S.notes[k] || {};
+      return `<td><select data-f="dec1" data-k="${esc(k)}"><option value="">À décider</option>${DECS.map(([v, l]) => `<option value="${v}" ${n.d === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select><input type="text" data-f="note1" data-k="${esc(k)}" value="${esc(n.t || '')}" placeholder="Comment traiter (facultatif)" style="width:100%;margin-top:4px"></td>`;
+    }
+
+    function drawFindings() {
+      const el = $('#fres');
+      if (!el) return;
+      const all = filtered();
+      const pages = Math.max(1, Math.ceil(all.length / PAGE));
+      if (S.f.page >= pages) S.f.page = pages - 1;
+      const rows = all.slice(S.f.page * PAGE, (S.f.page + 1) * PAGE);
+      el.innerHTML = `
+        <div class="small muted" style="margin:4px 0">${all.length.toLocaleString('fr-FR')} constat(s)${all.length > PAGE ? ` · page ${S.f.page + 1} sur ${pages}` : ''}</div>
+        <table><thead><tr><th>Gravité</th><th>Règle</th><th>Objet</th><th>Constat</th><th class="n" title="Objets DHIS2 qui s'appuient sur celui-ci">Dépendants</th><th>Groupe de doublons</th><th style="min-width:250px">Traitement</th></tr></thead><tbody>
+        ${rows.map((f) => `<tr><td><span class="badge ${f.sev}">${f.sev}</span></td><td title="${esc(f.ruleName)}">${esc(f.rule)}</td><td>${esc(f.name)}<div class="small muted">${esc(f.type)} · <span class="mono">${esc(f.id)}</span></div></td><td>${esc(f.msg)}${f.hint ? `<div class="small muted">${esc(f.hint)}</div>` : ''}</td><td class="n">${f.used === null || f.used === undefined ? '' : f.used}</td><td>${f.grp ? `${esc(f.grpLabel)}<div class="small muted">${f.grpSize} objets</div>` : ''}</td>${traitCell(f)}</tr>`).join('')}
+        </tbody></table>
+        ${pages > 1 ? `<div class="row"><button class="b" data-a="pg" data-v="-1" ${S.f.page === 0 ? 'disabled' : ''}>Précédent</button><button class="b" data-a="pg" data-v="1" ${S.f.page >= pages - 1 ? 'disabled' : ''}>Suivant</button></div>` : ''}`;
+    }
+
+    /* ----- plan de correction (construit à partir des décisions saisies dans Constats) ----- */
+
+    const nameOf = (id) => { const r = S.idx && S.idx.byId.get(id); return r ? r.obj.name : id; };
+    const usedOf = (id) => (S.idx ? S.idx.usageCountNoForm(id) : 0);
+
+    async function saveNotes() { await store.set(NKEY, S.notes); }
+
+    function setNote(k, patch) {
+      const n = Object.assign({}, S.notes[k] || {}, patch);
+      if (!n.d && !n.t) delete S.notes[k]; else S.notes[k] = n;
+      S.plan.sim = null;
+      return saveNotes();
+    }
+
+    function propose() {
+      const fl = filtered();
+      let nf = 0, ns = 0;
+      const groups = new Map();
+      fl.filter((f) => f.rule === 'R01').forEach((f) => (groups.get(f.grp) || groups.set(f.grp, []).get(f.grp)).push(f));
+      groups.forEach((mem) => {
+        if (mem.some((f) => decOf(f))) return;
+        const sorted = mem.slice().sort((a, b) => usedOf(b.id) - usedOf(a.id) || String(a.name).localeCompare(String(b.name), 'fr'));
+        sorted.forEach((f, i) => { S.notes[nkey(f)] = { d: i === 0 ? 'garder' : 'remplacer', t: (S.notes[nkey(f)] || {}).t || '' }; });
+        nf++;
+      });
+      fl.filter((f) => f.rule === 'R09' && !decOf(f)).forEach((f) => { S.notes[nkey(f)] = { d: 'supprimer', t: (S.notes[nkey(f)] || {}).t || '' }; ns++; });
+      S.plan.sim = null;
+      const parts = [];
+      if (nf) parts.push(`${nf} groupe(s) de doublons (le plus utilisé est gardé)`);
+      if (ns) parts.push(`${ns} indicateur(s) non utilisé(s) à supprimer`);
+      S.plan.note = parts.length
+        ? { k: 'ok', t: 'Décisions proposées : ' + parts.join(' et ') + '. Elles restent modifiables ligne par ligne.' }
+        : { k: 'warn', t: "Aucune proposition possible : elles concernent les doublons de formule (R01) et les indicateurs non utilisés (R09) qui n'ont pas encore de décision. Filtrez par l'une de ces règles." };
+      saveNotes();
+      render();
+    }
+
+    /* actions automatiques et corrections manuelles déduites des décisions */
+    function derivePlan() {
+      const actions = [];
+      const manual = [];
+      const ignored = [];
+      const byGrp = new Map();
+      const supIds = new Set();
+      S.findings.forEach((f) => {
+        const d = decOf(f);
+        if (!d) return;
+        const note = (S.notes[nkey(f)] || {}).t || '';
+        if (d === 'ignorer') { ignored.push({ rule: f.rule, name: f.name, id: f.id, type: f.type, note }); return; }
+        if (d === 'renommer' || d === 'manuel') { manual.push({ rule: f.rule, name: f.name, id: f.id, type: f.type, note, action: d === 'renommer' ? 'Renommer' : 'Corriger' }); return; }
+        if (d === 'supprimer') {
+          if (f.type === 'indicateur' || f.type === 'élément de données') supIds.add(f.id);
+          else manual.push({ rule: f.rule, name: f.name, id: f.id, type: f.type, note, action: 'Supprimer' });
+          return;
+        }
+        if ((d === 'garder' || d === 'remplacer') && f.rule === 'R01') {
+          if (!byGrp.has(f.grp)) byGrp.set(f.grp, { keeps: [], rem: [] });
+          byGrp.get(f.grp)[d === 'garder' ? 'keeps' : 'rem'].push(f.id);
+        } else manual.push({ rule: f.rule, name: f.name, id: f.id, type: f.type, note, action: DEC_LABEL[d] });
+      });
+      let n = 0;
+      byGrp.forEach((g, grp) => {
+        if (!g.rem.length) return; // « garder » seul : rien à faire
+        const a = { id: 'F' + ++n, type: 'fusion', keep: g.keeps[0], members: g.keeps.slice(0, 1).concat(g.rem) };
+        if (g.keeps.length !== 1) a.error = g.keeps.length ? 'Plusieurs objets sont marqués « Garder » dans ce groupe.' : 'Aucun objet n\'est marqué « Garder » dans ce groupe.';
+        actions.push(a);
+      });
+      if (supIds.size) actions.push({ id: 'S1', type: 'suppression', ids: [...supIds] });
+      return { actions, manual, ignored };
+    }
+
+    function vPlan() {
+      const P = S.plan;
+      const sim = P.sim;
+      const { actions, manual, ignored } = derivePlan();
+      const decided = Object.values(S.notes).filter((x) => x.d).length;
+      const noted = Object.values(S.notes).filter((x) => x.t).length;
+      const stat = (r) => (r ? `<span class="badge ${r.status === 'ok' ? 'info' : r.status === 'attention' ? 'moyenne' : 'haute'}">${r.status === 'ok' ? 'conforme' : r.status}</span>` : '<span class="muted small">non simulé</span>');
+      const rowsA = actions.map((a, i) => {
+        const r = sim && sim.results[i];
+        let detail;
+        if (a.type === 'fusion') detail = `<div><b>Garder</b> : ${esc(nameOf(a.keep))} <span class="muted small">(${usedOf(a.keep)} dépendant(s))</span></div><div class="small muted" style="margin-top:3px">Remplacer : ${a.members.filter((m) => m !== a.keep).map((m) => esc(nameOf(m))).join(' ; ')}</div>`;
+        else detail = `<details><summary>${a.ids.length} objet(s) à supprimer</summary><ul class="l small">${a.ids.slice(0, 80).map((m) => `<li>${esc(nameOf(m))}</li>`).join('')}${a.ids.length > 80 ? `<li class="muted">et ${a.ids.length - 80} autre(s)</li>` : ''}</ul></details>`;
+        const extra = r
+          ? `${r.issues.length ? `<ul class="l small">${r.issues.slice(0, 6).map((x) => `<li>${esc(x.text)}</li>`).join('')}${r.issues.length > 6 ? `<li>et ${r.issues.length - 6} autre(s)</li>` : ''}</ul>` : ''}${r.touched.length ? `<details><summary class="small">${r.touched.length} objet(s) à modifier</summary><ul class="l small">${r.touched.slice(0, 60).map((x) => `<li>${esc(x.name)} <span class="muted">${esc(x.t)}</span></li>`).join('')}</ul></details>` : ''}`
+          : '';
+        return `<tr><td>${a.type === 'fusion' ? 'Fusion de doublons' : 'Suppression'}</td><td>${detail}</td><td>${stat(r)}${extra}</td></tr>`;
+      }).join('');
+      const sm = sim && sim.summary;
+      const kp = (n, l) => `<div class="kpi"><b>${typeof n === 'number' ? n.toLocaleString('fr-FR') : n}</b><span>${l}</span></div>`;
+      const byT = sm ? Object.entries(sm.modifiesParType).map(([k, n]) => `${n} ${k}(s)`).join(', ') : '';
+      const listM = (arr) => `<tr><td>${esc(arr.action || 'Ignoré')}</td><td>${esc(arr.name)}<div class="small muted">${esc(arr.type)} · <span class="mono">${esc(arr.id)}</span></div></td><td>${esc(arr.rule)}</td><td class="small">${esc(arr.note)}</td></tr>`;
+      return `
+        <div class="warn">Le plan se construit à partir des décisions saisies dans l'onglet Constats. La simulation s'applique à une copie de l'instantané : rien n'est modifié dans DHIS2.</div>
+        ${P.note ? `<div class="${P.note.k}">${esc(P.note.t)}</div>` : ''}
+        <div class="row">
+          <button class="b p" data-a="psim" ${actions.length ? '' : 'disabled'}>Simuler le plan</button>
+          <button class="b" data-a="psteps" ${sim ? '' : 'disabled'}>Exporter les étapes (CSV)</button>
+          <button class="b" data-a="psnap" ${sim ? '' : 'disabled'}>Enregistrer l'instantané simulé</button>
+          <button class="b" data-a="pdiff" ${sim ? '' : 'disabled'}>Voir les différences</button>
+          <span class="grow"></span>
+          <button class="b" data-a="pexport" ${decided || noted ? '' : 'disabled'}>Exporter les décisions</button>
+          <label class="b">Importer des décisions<input type="file" accept=".json,application/json" data-a="pimport"></label>
+          <button class="b" data-a="pclear" ${decided || noted ? '' : 'disabled'}>Effacer les décisions</button>
+        </div>
+        <div class="grid" style="margin-bottom:12px">${kp(decided, 'décision(s) saisie(s)')}${kp(actions.length, 'action(s) simulable(s)')}${kp(manual.length, 'correction(s) à la main')}${kp(ignored.length, 'constat(s) acceptés')}</div>
+        ${sm ? `<div class="card"><h2>Résultat de la simulation</h2>
+          <div class="grid">${kp(sm.avant + ' → ' + sm.apres, 'constats avant → après')}${kp(sm.resolus, 'constats résolus')}${kp(sm.nouveaux, 'nouveaux constats')}${kp(sm.supprimes, 'objets supprimés')}${kp(sm.modifies, 'objets à modifier')}${kp(sm.bloques, 'action(s) bloquée(s)')}</div>
+          ${byT ? `<div class="small muted" style="margin-top:8px">Objets à modifier : ${esc(byT)}.</div>` : ''}
+          ${sm.doublonsRetires ? `<div class="warn small">${sm.doublonsRetires} visualisation(s) ou carte(s) contenaient à la fois le doublon et l'objet conservé : après fusion, l'élément n'apparaît plus qu'une fois.</div>` : ''}
+          ${sm.nouvellesRefsCassees ? `<div class="err small">${sm.nouvellesRefsCassees} nouvelle(s) référence(s) introuvable(s) : voir ci-dessous.</div>` : '<div class="ok small">Aucune nouvelle référence introuvable.</div>'}
+          ${sm.bloques ? '<div class="err small">Les actions bloquées ne sont pas appliquées dans la simulation : DHIS2 les refuserait aussi.</div>' : ''}
+          ${sim.added.length ? `<details style="margin-top:8px"><summary>Nouveaux constats (${sim.added.length})</summary><table><tbody>${sim.added.slice(0, 40).map((f) => `<tr><td><span class="badge ${f.sev}">${f.sev}</span></td><td>${esc(f.rule)}</td><td>${esc(f.name)}</td><td class="small">${esc(f.msg)}</td></tr>`).join('')}</tbody></table></details>` : ''}
+        </div>` : ''}
+        ${actions.length
+          ? `<div class="card" style="padding:0"><table><thead><tr><th style="width:150px">Action simulable</th><th>Détail</th><th style="width:36%">Statut</th></tr></thead><tbody>${rowsA}</tbody></table></div>`
+          : `<div class="empty">Aucune action simulable. Dans l'onglet Constats, indiquez une décision pour chaque constat (ou cliquez sur « Proposer des décisions » après avoir filtré par R01 ou R09).</div>`}
+        ${manual.length ? `<div class="card" style="padding:0"><div class="sh"><b>Corrections à la main</b> <span class="muted">(reprises dans la liste d'étapes avec votre remarque)</span></div><table><thead><tr><th style="width:130px">Action</th><th>Objet</th><th style="width:60px">Règle</th><th>Remarque</th></tr></thead><tbody>${manual.slice(0, 300).map(listM).join('')}</tbody></table></div>` : ''}
+        ${ignored.length ? `<details class="card"><summary>Constats acceptés tels quels (${ignored.length})</summary><table><tbody>${ignored.slice(0, 200).map((x) => `<tr><td>${esc(x.name)}<div class="small muted">${esc(x.type)}</div></td><td>${esc(x.rule)}</td><td class="small">${esc(x.note)}</td></tr>`).join('')}</tbody></table></details>` : ''}`;
+    }
+
+    /* ----- rapport HTML autonome (schémas et listes), lisible hors de DHIS2 ----- */
+
+    const REPORT_CSS = `
+        body{font:14px/1.5 system-ui,-apple-system,"Segoe UI",Arial,sans-serif;color:#1f2933;margin:0;background:#fff}
+        .w{max-width:1100px;margin:0 auto;padding:24px 20px}
+        h1{font-size:22px;margin:0 0 4px}h2{font-size:17px;margin:0 0 4px}h3{font-size:14px;margin:16px 0 4px}
+        .m{color:#57606a;font-size:12px}.mono{font:11px ui-monospace,Menlo,Consolas,monospace;color:#57606a}
+        .badge{display:inline-block;border-radius:10px;padding:1px 9px;font-size:11px;font-weight:600;margin-left:6px;vertical-align:2px}
+        .haute{background:#fde8e6;color:#9d1c12}.moyenne{background:#fff1cc;color:#7a4f00}.info{background:#eceff3;color:#3d4753}
+        table{border-collapse:collapse;width:100%;margin:12px 0 24px}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid #e5e8eb;vertical-align:top}
+        th{background:#f6f8fa;font-size:12px;color:#57606a}td.n,th.n{text-align:right}td.s{font-size:12px}
+        section{border-top:2px solid #d0d7de;padding-top:16px;margin-top:28px;page-break-inside:avoid}
+        .f{background:#f6f8fa;border:1px solid #e1e5e9;border-radius:6px;padding:8px 10px;margin:8px 0;font-size:12px;word-break:break-word}
+        .diag{overflow:auto;margin:10px 0}.lg{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:#57606a}.lg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}
+        ul{margin:4px 0 4px 18px;padding:0}a{color:#1d4f91}
+        .k{display:flex;gap:12px;flex-wrap:wrap;margin:14px 0}.k div{border:1px solid #e1e5e9;border-radius:6px;padding:8px 14px}.k b{display:block;font-size:20px}
+        @media print{.w{max-width:none;padding:0}section{page-break-before:auto}}
+      details{margin:6px 0}summary{cursor:pointer;color:#1d4f91}.rh{margin:26px 0 4px}.fl td{font-size:13px}
+    `;
+
+    function buildReport(rows, title) {
+      const m = (S.snap && S.snap.meta) || {};
+      const when = new Date().toLocaleString('fr-FR');
+      const sec = [];
+      const sumRows = [];
+      rows.forEach((r, i) => {
+        const anchor = 'i' + i;
+        const st = tgtStatus(r);
+        const cls = st === 'Introuvable' ? 'haute' : st === 'À rediriger' ? 'moyenne' : 'info';
+        sumRows.push(`<tr><td><a href="#${anchor}">${esc(r.name || r.id)}</a><div class="mono">${esc(r.id)}</div></td><td><span class="badge ${cls}">${st}</span></td><td class="n">${r.direct.length}</td><td class="n">${r.indirect.length}</td><td class="s">${esc(r.dashboards.join(' ; '))}</td></tr>`);
+        if (!r.found) { sec.push(`<section id="${anchor}"><h2>${esc(r.id)} <span class="badge haute">Introuvable</span></h2><p class="m">Cet identifiant n'existe pas dans l'instantané.</p></section>`); return; }
+        const nb = DHA.neighbors(S.snap, S.idx, r.id);
+        const rec = S.idx.byId.get(r.id);
+        const o = rec.obj;
+        let svg = '', legend = '';
+        if (nb) {
+          const d = diagram(nb, {}, { all: true });
+          svg = d.svg.replace(/ style="[^"]*"/, ' style="max-width:100%;height:auto"').replace(/ data-a="[^"]*"| data-v="[^"]*"/g, '').replace(/ style="cursor:pointer"/g, '');
+          legend = `<div class="lg">${d.types.map((x) => `<span><i style="background:${TYPE_COLOR[x] || '#667085'}"></i>${esc(x)}</span>`).join('')}</div>`;
+        }
+        const list = (arr, withVia) => (arr.length ? `<ul>${arr.map((u) => `<li>${esc(u.name)} <span class="m">${esc(u.t)}${withVia && u.via ? ' · via ' + esc(u.via) : ''}</span>${u.dashboards.length ? `<div class="m">dans : ${esc(u.dashboards.join(' ; '))}</div>` : ''}</li>`).join('')}</ul>` : '<p class="m">Aucun.</p>');
+        sec.push(`<section id="${anchor}">
+          <h2>${esc(r.name)} <span class="badge ${cls}">${st}</span></h2>
+          <div class="mono">${esc(r.type)} · ${esc(r.id)}${o.code ? ' · code ' + esc(o.code) : ''}</div>
+          ${r.groups.length ? `<div class="m">Groupes : ${esc(r.groups.join(' ; '))}</div>` : ''}
+          ${rec.type === 'indicators' ? `<div class="f"><b>Numérateur</b> ${esc(o.numerator)}<br><b>Dénominateur</b> ${esc(o.denominator)}</div>` : ''}
+          <div class="diag">${svg}</div>${legend}
+          <h3>Dépendants directs (${r.direct.length})</h3>${list(r.direct, false)}
+          ${r.indirect.length ? `<h3>Dépendants indirects (${r.indirect.length})</h3>${list(r.indirect, true)}` : ''}
+        </section>`);
+      });
+      const dash = new Set(); rows.forEach((r) => r.dashboards.forEach((x) => dash.add(x)));
+      return `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${REPORT_CSS}</style></head><body><div class="w">
+        <h1>${esc(title)}</h1>
+        <div class="m">Rapport établi le ${esc(when)} à partir d'un instantané de la configuration DHIS2 du ${esc(m.takenAt ? new Date(m.takenAt).toLocaleString('fr-FR') : 'date inconnue')}${m.dhis2Version ? ' (DHIS2 ' + esc(m.dhis2Version) + ')' : ''}. Lecture seule : aucune donnée n'a été modifiée.</div>
+        <div class="k"><div><b>${rows.length}</b>indicateur(s)</div><div><b>${rows.reduce((a, r) => a + r.direct.length, 0)}</b>dépendants directs</div><div><b>${rows.reduce((a, r) => a + r.indirect.length, 0)}</b>dépendants indirects</div><div><b>${dash.size}</b>tableaux de bord concernés</div></div>
+        <table><thead><tr><th>Indicateur</th><th>Statut</th><th class="n">Directs</th><th class="n">Indirects</th><th>Tableaux de bord</th></tr></thead><tbody>${sumRows.join('')}</tbody></table>
+        ${sec.join('')}
+        <p class="m" style="margin-top:32px">Les usages hors DHIS2 (Superset, applications tierces, rapports) ne sont pas visibles dans ce rapport.</p>
+      </div></body></html>`;
+    }
+
+
+    /* rapport HTML des constats (une règle, ou tous les constats affichés) avec les dépendances des objets concernés */
+    function buildFindingsReport(fl, title, opts) {
+      opts = opts || {};
+      const when = new Date().toLocaleString('fr-FR');
+      const m = (S.snap && S.snap.meta) || {};
+      const byRule = new Map();
+      fl.forEach((f) => (byRule.get(f.rule) || byRule.set(f.rule, []).get(f.rule)).push(f));
+      const nObj = new Set(fl.filter((f) => f.type === 'indicateur' || f.type === 'élément de données').map((f) => f.id)).size;
+      const withSchema = opts.schemas === undefined ? nObj <= 300 : !!opts.schemas;
+      const cache = new Map();
+      const depsOf = (id) => { if (!cache.has(id)) cache.set(id, DHA.targetDeps(S.idx, [id])[0]); return cache.get(id); };
+      const sevN = { haute: 0, moyenne: 0, info: 0 };
+      fl.forEach((f) => sevN[f.sev]++);
+      const sections = [...byRule.entries()].map(([rid, arr]) => {
+        const r = DHA.RULES.find((x) => x.id === rid) || (S.stats.find((s) => s.id === rid) && { id: rid, nom: S.stats.find((s) => s.id === rid).nom, gravite: S.stats.find((s) => s.id === rid).gravite, description: '' }) || { id: rid, nom: arr[0].ruleName, gravite: arr[0].sev, description: '' };
+        const rows = arr.map((f) => {
+          const n = S.notes[nkey(f)] || {};
+          let dep = '';
+          if (f.type === 'indicateur' || f.type === 'élément de données') {
+            const d = depsOf(f.id);
+            if (d && d.found) {
+              const nb = DHA.neighbors(S.snap, S.idx, f.id);
+              let svg = '';
+              if (withSchema && nb) {
+                svg = diagram(nb, {}, { all: true }).svg.replace(/ style="[^"]*"/, ' style="max-width:100%;height:auto"').replace(/ data-a="[^"]*"| data-v="[^"]*"/g, '').replace(/ style="cursor:pointer"/g, '');
+              }
+              const li = (a, via) => a.map((u) => `<li>${esc(u.name)} <span class="m">${esc(u.t)}${via && u.via ? ' · via ' + esc(u.via) : ''}</span>${u.dashboards.length ? `<div class="m">dans : ${esc(u.dashboards.join(' ; '))}</div>` : ''}</li>`).join('');
+              dep = d.direct.length || d.indirect.length
+                ? `<details><summary>${d.direct.length} direct(s)${d.indirect.length ? ', ' + d.indirect.length + ' indirect(s)' : ''}</summary>${svg ? `<div class="diag">${svg}</div>` : ''}<ul>${li(d.direct, false)}</ul>${d.indirect.length ? `<div class="m">Indirects</div><ul>${li(d.indirect, true)}</ul>` : ''}</details>`
+                : '<span class="m">Aucun dépendant</span>';
+            }
+          }
+          return `<tr><td>${esc(f.name)}<div class="mono">${esc(f.type)} · ${esc(f.id)}</div></td><td>${esc(f.msg)}${f.hint ? `<div class="m">${esc(f.hint)}</div>` : ''}</td><td>${f.grp ? esc(f.grpLabel) + `<div class="m">${f.grpSize} objets</div>` : ''}</td><td>${dep}</td><td>${n.d ? `<b>${esc(DEC_LABEL[n.d])}</b>` : ''}${n.t ? `<div class="m">${esc(n.t)}</div>` : ''}</td></tr>`;
+        }).join('');
+        return `<h2 class="rh" id="r${esc(rid)}">${esc(rid)} · ${esc(r.nom)} <span class="badge ${r.gravite}">${r.gravite}</span></h2>${r.description ? `<p class="m" style="margin:0 0 6px">${esc(r.description)}</p>` : ''}<div class="m">${arr.length} constat(s)</div><table class="fl"><thead><tr><th>Objet</th><th>Constat</th><th>Groupe de doublons</th><th>Dépendances</th><th>Décision</th></tr></thead><tbody>${rows}</tbody></table>`;
+      }).join('');
+      const toc = [...byRule.entries()].map(([rid, arr]) => `<tr><td><a href="#r${esc(rid)}">${esc(rid)}</a></td><td>${esc(arr[0].ruleName)}</td><td><span class="badge ${arr[0].sev}">${arr[0].sev}</span></td><td class="n">${arr.length}</td></tr>`).join('');
+      return `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${REPORT_CSS}</style></head><body><div class="w">
+        <h1>${esc(title)}</h1>
+        <div class="m">Rapport établi le ${esc(when)} à partir d'un instantané de la configuration DHIS2 du ${esc(m.takenAt ? new Date(m.takenAt).toLocaleString('fr-FR') : 'date inconnue')}${m.dhis2Version ? ' (DHIS2 ' + esc(m.dhis2Version) + ')' : ''}. Lecture seule : aucune donnée n'a été modifiée.</div>
+        <div class="k"><div><b>${fl.length}</b>constat(s)</div><div><b>${sevN.haute}</b>gravité haute</div><div><b>${sevN.moyenne}</b>gravité moyenne</div><div><b>${sevN.info}</b>info</div></div>
+        <table><thead><tr><th>Règle</th><th>Intitulé</th><th>Gravité</th><th class="n">Constats</th></tr></thead><tbody>${toc}</tbody></table>
+        ${sections || '<p class="m">Aucun constat pour ce filtre.</p>'}
+        ${withSchema ? '' : '<p class="m">Les schémas ne sont pas inclus dans ce rapport, seules les listes de dépendants le sont.</p>'}
+        <p class="m" style="margin-top:32px">Les usages hors DHIS2 (Superset, applications tierces, rapports) ne sont pas visibles dans ce rapport.</p>
+      </div></body></html>`;
+    }
+
+    /* ----- liste ciblée : dépendances d'une liste d'indicateurs fournie ----- */
+
+    const TCOLS = [['visualisation', 'Visualisations'], ['carte', 'Cartes'], ['indicateur (formule)', "Formules d'indicateurs"], ['règle de validation', 'Règles de validation']];
+    const OTHERS = ["visualisation d'événements", 'prédicteur'];
+
+    function tgtRows() {
+      if (!S.tgt.rows) S.tgt.rows = DHA.targetDeps(S.idx, S.tgt.ids);
+      return S.tgt.rows;
+    }
+    const tgtStatus = (r) => (!r.found ? 'Introuvable' : r.direct.length ? 'À rediriger' : 'Sans dépendant');
+    const tgtOther = (r) => OTHERS.reduce((a, k) => a + (r.counts[k] || 0), 0);
+
+    function tgtFiltered() {
+      const q = S.tgt.q.trim().toLowerCase();
+      return tgtRows().filter((r) => {
+        if (q && !(r.name + ' ' + r.id).toLowerCase().includes(q)) return false;
+        const s = tgtStatus(r);
+        if (S.tgt.use === 'dep') return s === 'À rediriger';
+        if (S.tgt.use === 'none') return s === 'Sans dépendant';
+        if (S.tgt.use === 'nf') return s === 'Introuvable';
+        return true;
+      });
+    }
+
+    async function saveTgt() { await store.set(TKEY, S.tgt.ids); }
+
+    async function setTargets(text, label) {
+      const ids = DHA.extractIds(text);
+      if (!ids.length) { S.tgt.msg = { k: 'err', t: "Aucun identifiant DHIS2 reconnu. Le fichier doit avoir une colonne « id » (export DHIS2) ou « ID indicateur », ou être une liste d'identifiants." }; render(); return; }
+      S.tgt.ids = ids; S.tgt.rows = null; S.tgt.use = ''; S.tgt.q = '';
+      S.tgt.msg = { k: 'ok', t: `${ids.length} identifiant(s) lus${label ? ' dans ' + label : ''}.` };
+      await saveTgt();
+      render();
+    }
+
+    function vTgt() {
+      const has = S.tgt.ids.length > 0;
+      const msg = S.tgt.msg ? `<div class="${S.tgt.msg.k}">${esc(S.tgt.msg.t)}</div>` : '';
+      const loader = `
+        <div class="card"><h2>${has ? 'Remplacer la liste' : 'Charger une liste d\'indicateurs'}</h2>
+          <p class="muted" style="margin-top:0">Donnez les identifiants des indicateurs à examiner : fichier CSV (export DHIS2 avec colonne « id », ou tableau avec colonne « ID indicateur »), ou identifiants collés ci-dessous. Pour un fichier Excel, l'enregistrer d'abord en CSV.</p>
+          <div class="row"><label class="b">Choisir un fichier<input type="file" accept=".csv,.txt,.tsv,text/csv,text/plain" data-a="tgtfile"></label></div>
+          <div class="row"><textarea id="tgtpaste" rows="3" placeholder="Identifiants séparés par des espaces, virgules ou retours à la ligne" style="width:100%"></textarea></div>
+          <div class="row"><button class="b p" data-a="tgtpastego">Analyser les identifiants collés</button></div>
+        </div>`;
+      if (!has) return msg + loader;
+      return `${msg}
+        <div class="row">
+          <button class="b p" data-a="tgtrpt">Exporter le rapport (HTML)</button>
+          <button class="b" data-a="tgtcsv">Exporter la synthèse (CSV)</button>
+          <button class="b" data-a="tgtdet">Exporter le détail (CSV)</button>
+          <span class="grow"></span>
+          <button class="b" data-a="tgtclear">Effacer la liste</button>
+        </div>
+        <div id="tgtkpi"></div>
+        <div class="row">
+          <select data-f="tgtuse"><option value="">Tous</option><option value="dep" ${S.tgt.use === 'dep' ? 'selected' : ''}>Avec dépendants</option><option value="none" ${S.tgt.use === 'none' ? 'selected' : ''}>Sans dépendant</option><option value="nf" ${S.tgt.use === 'nf' ? 'selected' : ''}>Introuvables</option></select>
+          <input type="search" data-f="tgtq" placeholder="Rechercher un nom ou un identifiant" value="${esc(S.tgt.q)}" class="grow" style="min-width:240px">
+        </div>
+        <div id="tres"></div>
+        <details class="card" style="margin-top:12px"><summary>Remplacer la liste</summary>${loader}</details>`;
+    }
+
+    function drawTgt() {
+      const el = $('#tres');
+      if (!el) return;
+      const all = tgtRows();
+      const kp = (n, l) => `<div class="kpi"><b>${n.toLocaleString('fr-FR')}</b><span>${l}</span></div>`;
+      const dashAll = new Set();
+      all.forEach((r) => r.dashboards.forEach((d) => dashAll.add(d)));
+      $('#tgtkpi').innerHTML = `<div class="grid" style="margin-bottom:12px">${kp(all.length, 'identifiants')}${kp(all.filter((r) => !r.found).length, 'introuvables')}${kp(all.filter((r) => r.found && !r.direct.length).length, 'sans dépendant')}${kp(all.filter((r) => r.direct.length).length, 'avec dépendants directs')}${kp(all.reduce((a, r) => a + r.direct.length, 0), 'dépendants directs')}${kp(all.reduce((a, r) => a + r.indirect.length, 0), 'dépendants indirects')}${kp(dashAll.size, 'tableaux de bord concernés')}</div>`;
+      const rows = tgtFiltered();
+      const badge = (s) => `<span class="badge ${s === 'Introuvable' ? 'haute' : s === 'À rediriger' ? 'moyenne' : 'info'}">${s}</span>`;
+      el.innerHTML = `<div class="small muted" style="margin:4px 0">${rows.length.toLocaleString('fr-FR')} indicateur(s) affiché(s)</div>
+        <table><thead><tr><th>Indicateur</th><th>Statut</th><th class="n">Directs</th>${TCOLS.map(([, l]) => `<th class="n">${l}</th>`).join('')}<th class="n">Autres</th><th class="n" title="Objets qui dépendent d'un autre indicateur lui-même basé sur celui-ci">Indirects</th><th>Groupes</th><th>Tableaux de bord</th><th></th></tr></thead><tbody>
+        ${rows.map((r) => {
+          const det = r.found && r.direct.length
+            ? `<details><summary>${esc(r.name)}</summary><div class="small" style="margin:6px 0 4px"><b>Dépendants directs</b><ul class="l">${r.direct.map((u) => `<li>${esc(u.name)} <span class="muted">${esc(u.t)}</span>${u.dashboards.length ? `<div class="muted">dans : ${esc(u.dashboards.join(' ; '))}</div>` : ''}</li>`).join('')}</ul>${r.indirect.length ? `<b>Dépendants indirects</b><ul class="l">${r.indirect.map((u) => `<li>${esc(u.name)} <span class="muted">${esc(u.t)} · via ${esc(u.via)}</span></li>`).join('')}</ul>` : ''}</div></details>`
+            : esc(r.name || '(introuvable)');
+          return `<tr><td>${det}<div class="mono">${esc(r.id)}</div></td><td>${badge(tgtStatus(r))}</td><td class="n">${r.direct.length}</td>${TCOLS.map(([k]) => `<td class="n">${r.counts[k] || ''}</td>`).join('')}<td class="n">${tgtOther(r) || ''}</td><td class="n">${r.indirect.length || ''}</td><td class="small">${esc(r.groups.join(' ; '))}</td><td class="small">${esc(r.dashboards.join(' ; '))}</td><td>${r.found ? `<button class="b" data-a="tgtgo" data-v="${esc(r.id)}">Schéma</button>` : ''}</td></tr>`;
+        }).join('')}
+        </tbody></table>`;
+    }
+
+    /* ----- dépendances ----- */
+
+    function depSource() {
+      return S.dep.kind === 'indicators' ? S.snap.data.indicators || [] : S.snap.data.dataElements || [];
+    }
+
+    /* ----- recherche globale par nom ----- */
+    const SRCH_TYPES = [['indicators', 'Indicateurs'], ['indicatorGroups', "Groupes d'indicateurs"], ['dataElements', 'Éléments de données'], ['dataElementGroups', "Groupes d'éléments"], ['dataSets', 'Formulaires'], ['dashboards', 'Tableaux de bord'], ['visualizations', 'Visualisations'], ['maps', 'Cartes'], ['eventVisualizations', "Visualisations d'événements"], ['categories', 'Catégories'], ['organisationUnitGroups', "Groupes d'unités d'organisation"], ['validationRules', 'Règles de validation'], ['predictors', 'Prédicteurs'], ['programs', 'Programmes'], ['programIndicators', 'Indicateurs de programme'], ['constants', 'Constantes']];
+    const fold = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+    function srchAll() {
+      if (S.srchCache && S.srchCache.snap === S.snap) return S.srchCache.rows;
+      const D = S.snap.data, rows = [];
+      SRCH_TYPES.forEach(([k, label]) => (D[k] || []).forEach((o) => {
+        let extra = '';
+        if (k === 'indicators') extra = (o.indicatorGroups || []).map((g) => g.name).join(' ; ');
+        else if (k === 'dataElements') extra = (o.dataElementGroups || []).map((g) => g.name).join(' ; ');
+        else if (k === 'indicatorGroups') extra = o.indicators !== undefined ? o.indicators + ' indicateur(s)' : '';
+        else if (k === 'dataElementGroups') extra = o.dataElements !== undefined ? o.dataElements + " élément(s)" : '';
+        rows.push({ k, label, id: o.id, name: o.name || '', code: o.code || '', extra, f: fold(`${o.name} ${o.code || ''} ${o.shortName || ''} ${o.id}`) });
+      }));
+      S.srchCache = { snap: S.snap, rows };
+      return rows;
+    }
+    function srchFiltered() {
+      const q = fold(S.srch.q.trim()).split(/\s+/).filter(Boolean);
+      return srchAll().filter((r) => (!S.srch.type || r.k === S.srch.type) && q.every((w) => r.f.includes(w)));
+    }
+    function vSrch() {
+      return `
+        <div class="card">
+          <h2>Recherche par nom</h2>
+          <p class="small muted">Recherche dans toutes les collections de l'instantané (nom, code, identifiant), sans tenir compte des accents ni des majuscules. Plusieurs mots : tous doivent apparaître.</p>
+          <input type="search" id="sq" data-f="sq" placeholder="Ex. : paludisme, couverture, favoris" value="${esc(S.srch.q)}" style="width:100%">
+          <div class="chips" id="schips" style="margin-top:8px"></div>
+          <div class="small muted" id="scount" style="margin:8px 0"></div>
+          <div id="stable"></div>
+          <div class="row" id="spager"></div>
+        </div>`;
+    }
+    function drawSrch() {
+      const PS = 100;
+      const base = S.srch.type;
+      S.srch.type = '';
+      const all = srchFiltered();
+      S.srch.type = base;
+      const counts = {};
+      all.forEach((r) => { counts[r.k] = (counts[r.k] || 0) + 1; });
+      $('#schips').innerHTML = `<button class="chip ${!base ? 'on' : ''}" data-a="stype" data-v="">Tous (${all.length.toLocaleString('fr-FR')})</button>` + SRCH_TYPES.filter(([k]) => counts[k]).map(([k, l]) => `<button class="chip ${base === k ? 'on' : ''}" data-a="stype" data-v="${k}">${esc(l)} (${counts[k]})</button>`).join('');
+      const rows = base ? all.filter((r) => r.k === base) : all;
+      const pages = Math.max(1, Math.ceil(rows.length / PS));
+      S.srch.page = Math.min(S.srch.page, pages - 1);
+      const slice = rows.slice(S.srch.page * PS, (S.srch.page + 1) * PS);
+      $('#scount').textContent = S.srch.q.trim() ? `${rows.length.toLocaleString('fr-FR')} résultat(s)` : `${rows.length.toLocaleString('fr-FR')} objet(s) au total. Saisir un mot pour filtrer.`;
+      $('#stable').innerHTML = rows.length
+        ? `<table class="t"><thead><tr><th>Type</th><th>Nom</th><th>Identifiant</th><th>Code</th><th>Groupes / contenu</th><th></th></tr></thead><tbody>${slice.map((r) => `<tr><td class="small">${esc(r.label)}</td><td>${esc(r.name)}</td><td class="mono">${esc(r.id)}</td><td class="small">${esc(r.code)}</td><td class="small">${esc(r.extra)}</td><td>${r.k === 'indicators' || r.k === 'dataElements' ? `<button class="b" data-a="tgtgo" data-v="${esc(r.id)}">Schéma</button>` : ''}</td></tr>`).join('')}</tbody></table>`
+        : '<p class="muted">Aucun résultat.</p>';
+      $('#spager').innerHTML = pages > 1 ? `<button class="b" data-a="spg" data-v="-1" ${S.srch.page === 0 ? 'disabled' : ''}>Précédent</button><span class="small muted">Page ${S.srch.page + 1} / ${pages}</span><button class="b" data-a="spg" data-v="1" ${S.srch.page >= pages - 1 ? 'disabled' : ''}>Suivant</button><button class="b" data-a="scsv" style="margin-left:auto">Exporter (CSV)</button>` : `<button class="b" data-a="scsv" style="margin-left:auto">Exporter (CSV)</button>`;
+    }
+
+    function vDep() {
+      const D = S.snap.data;
+      const isInd = S.dep.kind === 'indicators';
+      const groups = isInd
+        ? (D.indicatorGroups || []).map((x) => ({ id: x.id, name: `${x.name} (${x.indicators})` }))
+        : (D.dataSets || []).map((x) => ({ id: x.id, name: x.name }));
+      groups.sort((a, b) => a.name.localeCompare(b.name, 'fr'));
+      const sel = (v, a) => (v === a ? 'selected' : '');
+      return `
+        <div class="dep ${S.dep.collapsed ? 'col' : ''}">
+          <aside class="dlist">
+            <div class="chips" style="margin-bottom:8px">
+              <button class="chip ${isInd ? 'on' : ''}" data-a="dkind" data-v="indicators">Indicateurs (${(D.indicators || []).length.toLocaleString('fr-FR')})</button>
+              <button class="chip ${!isInd ? 'on' : ''}" data-a="dkind" data-v="dataElements">Éléments (${(D.dataElements || []).length.toLocaleString('fr-FR')})</button>
+            </div>
+            <input type="search" id="dq" data-f="dq" placeholder="Rechercher par nom ou code" value="${esc(S.dep.q)}" style="width:100%">
+            <div class="row"><select data-f="dgrp"><option value="">${isInd ? 'Tous les groupes' : 'Tous les formulaires'}</option>${groups.map((x) => `<option value="${esc(x.id)}" ${sel(S.dep.grp, x.id)}>${esc(x.name)}</option>`).join('')}</select></div>
+            <div class="row">
+              <select data-f="duse"><option value="">Tous</option><option value="used" ${sel(S.dep.use, 'used')}>Avec dépendants</option><option value="unused" ${sel(S.dep.use, 'unused')}>Sans dépendant</option>${isInd ? `<option value="broken" ${sel(S.dep.use, 'broken')}>Référence introuvable</option>` : ''}</select>
+              <select data-f="dsort"><option value="nom">Tri par nom</option><option value="dep" ${sel(S.dep.sort, 'dep')}>Tri par dépendants</option></select>
+            </div>
+            <div class="small muted" id="dcount" style="margin-top:4px"></div>
+            <div class="listbox" id="drows"></div>
+            <div class="row" id="dpager"></div>
+          </aside>
+          <section class="dmain" id="dmain"></section>
+        </div>`;
+    }
+
+    function depItems() {
+      const q = S.dep.q.trim().toLowerCase();
+      const isInd = S.dep.kind === 'indicators';
+      const idx = S.idx;
+      let arr = depSource().filter((o) => {
+        if (q && !((o.name || '').toLowerCase().includes(q) || (o.code || '').toLowerCase().includes(q))) return false;
+        if (S.dep.grp) {
+          if (isInd ? !(o.indicatorGroups || []).some((x) => x.id === S.dep.grp) : !(o.dataSetElements || []).some((x) => x.dataSet && x.dataSet.id === S.dep.grp)) return false;
+        }
+        if (S.dep.use === 'used' && !idx.usageCountNoForm(o.id)) return false;
+        if (S.dep.use === 'unused' && idx.usageCountNoForm(o.id)) return false;
+        if (S.dep.use === 'broken' && !idx.brokenRefs.has(o.id)) return false;
+        return true;
+      });
+      if (S.dep.sort === 'dep') arr = arr.map((o) => [o, idx.usageCountNoForm(o.id)]).sort((a, b) => b[1] - a[1] || String(a[0].name).localeCompare(String(b[0].name), 'fr')).map((x) => x[0]);
+      else arr = arr.slice().sort((a, b) => String(a.name).localeCompare(String(b.name), 'fr'));
+      return arr;
+    }
+
+    function drawDepRows() {
+      const el = $('#drows');
+      if (!el) return;
+      const all = depItems();
+      const pages = Math.max(1, Math.ceil(all.length / DPAGE));
+      if (S.dep.page >= pages) S.dep.page = pages - 1;
+      const rows = all.slice(S.dep.page * DPAGE, (S.dep.page + 1) * DPAGE);
+      const isInd = S.dep.kind === 'indicators';
+      $('#dcount').textContent = `${all.length.toLocaleString('fr-FR')} résultat(s)`;
+      el.innerHTML = rows.length
+        ? rows.map((o) => {
+          const n = S.idx.usageCountNoForm(o.id);
+          const broken = S.idx.brokenRefs.has(o.id);
+          const meta = isInd ? (o.indicatorGroups || []).map((x) => x.name).slice(0, 2).join(', ') : '';
+          return `<div class="li ${S.dep.sel === o.id ? 'sel' : ''}" data-a="sel" data-v="${esc(o.id)}"><div class="ln">${esc(o.name)}${meta ? `<div class="lm">${esc(meta)}</div>` : ''}</div>${broken ? '<span class="cnt bad" title="Référence introuvable">!</span>' : ''}<span class="cnt ${n ? '' : 'z'}" title="Dépendants">${n}</span></div>`;
+        }).join('')
+        : '<div class="empty">Aucun résultat.</div>';
+      $('#dpager').innerHTML = pages > 1 ? `<button class="b" data-a="dpg" data-v="-1" ${S.dep.page === 0 ? 'disabled' : ''}>Précédent</button><span class="small muted">${S.dep.page + 1} / ${pages}</span><button class="b" data-a="dpg" data-v="1" ${S.dep.page >= pages - 1 ? 'disabled' : ''}>Suivant</button>` : '';
+    }
+
+    function drawDepMain() {
+      const el = $('#dmain');
+      if (!el) return;
+      const toggle = `<button class="b" data-a="dtoggle">${S.dep.collapsed ? 'Afficher la liste' : 'Replier la liste'}</button>`;
+      if (!S.dep.sel) {
+        el.innerHTML = `<div class="dh"><div class="row" style="margin:0">${toggle}</div></div><div class="empty">Sélectionnez un indicateur ou un élément de données dans la liste pour afficher ses dépendances.</div>`;
+        return;
+      }
+      const nb = DHA.neighbors(S.snap, S.idx, S.dep.sel);
+      if (!nb) { el.innerHTML = ''; return; }
+      const rec = S.idx.byId.get(S.dep.sel);
+      const o = rec.obj;
+      const head = `
+        <div class="dh">
+          <div class="row" style="margin:0">
+            ${toggle}
+            ${S.dep.hist.length ? '<button class="b" data-a="dback">Retour</button>' : ''}
+            <span class="grow"></span>
+            <div class="chips"><button class="chip ${S.dep.sub === 'schema' ? 'on' : ''}" data-a="dsub" data-v="schema">Schéma</button><button class="chip ${S.dep.sub === 'detail' ? 'on' : ''}" data-a="dsub" data-v="detail">Détail</button></div>
+            ${S.dep.sub === 'schema' ? '<button class="b" data-a="dsvg">Exporter le schéma (SVG)</button>' : ''}
+            <button class="b" data-a="dhtml">Exporter la fiche (HTML)</button>
+          </div>
+          <h2>${esc(o.name)}</h2>
+          <div class="mono">${esc(nb.center.t)} · ${esc(o.id)}${o.code ? ' · code ' + esc(o.code) : ''}</div>
+          <div class="small" style="margin-top:6px">${nb.groups.length ? `<span class="muted">${rec.type === 'indicators' ? "Groupes d'indicateurs" : "Groupes d'éléments"} :</span> ${nb.groups.map((g) => `<span class="badge info" style="margin-right:4px">${esc(g)}</span>`).join('')}` : `<span class="muted">${S.snap.data[rec.type === 'indicators' ? 'indicatorGroups' : 'dataElementGroups'] || rec.type === 'indicators' ? 'Aucun groupe' : "Groupes d'éléments non lus dans cet instantané (relire DHIS2)"}</span>`}</div>
+        </div>`;
+      let body;
+      if (S.dep.sub === 'schema') {
+        const d = diagram(nb, S.dep.exp);
+        body = `<div class="diag">${d.svg}</div>
+          <div class="legend">${d.types.map((t) => `<span><i style="background:${TYPE_COLOR[t] || '#667085'}"></i>${esc(t)}</span>`).join('')}</div>
+          <div class="small muted" style="margin-top:8px">Les indicateurs et éléments de données du schéma sont cliquables pour recentrer la vue.</div>`;
+      } else {
+        const us = (S.idx.usage.get(o.id) || []).filter((u) => u.t !== 'formulaire');
+        const byT = {};
+        us.forEach((u) => (byT[u.t] = byT[u.t] || []).push(u));
+        const summary = us.length
+          ? 'Dépendants : ' + Object.entries(byT).map(([t, a]) => `${a.length} ${t}`).join(', ') + '.'
+          : 'Aucun dépendant dans DHIS2. Les usages externes (Superset, applications tierces) ne sont pas visibles.';
+        body = `
+          ${rec.type === 'indicators' ? `<div class="small muted">Numérateur</div><pre class="f">${esc(o.numerator)}</pre><div class="small muted">Dénominateur</div><pre class="f">${esc(o.denominator)}</pre>
+            <div class="small">Type : ${esc(o.indicatorType ? o.indicatorType.name : '')} · Groupes : ${esc((o.indicatorGroups || []).map((x) => x.name).join(', ') || 'aucun')}</div>` : ''}
+          ${nb.up.length ? `<div style="margin-top:10px"><b>${rec.type === 'indicators' ? 'Dépend de' : 'Formulaires'} (${nb.up.length})</b><ul class="l">${nb.up.map((n) => `<li>${esc(n.name)} <span class="small muted">${esc(n.t)}</span></li>`).join('')}</ul></div>` : ''}
+          <div class="${us.length ? 'warn' : 'ok'}" style="margin-top:10px">${esc(summary)}</div>
+          ${Object.entries(byT).map(([t, a]) => `<div style="margin-top:8px"><b>${esc(t)} (${a.length})</b><ul class="l">${a.slice(0, 60).map((u) => { const d = S.idx.dashboardsOf.get(u.id); return `<li>${esc(u.name)}${d ? `<div class="small muted">dans : ${esc(d.join(' ; '))}</div>` : ''}</li>`; }).join('')}${a.length > 60 ? `<li class="muted">et ${a.length - 60} autre(s)</li>` : ''}</ul></div>`).join('')}`;
+      }
+      el.innerHTML = head + `<div class="dbody">${body}</div>`;
+    }
+
+    function selectDep(id, push) {
+      if (push && S.dep.sel && S.dep.sel !== id) S.dep.hist.push(S.dep.sel);
+      S.dep.sel = id;
+      S.dep.exp = {};
+      const rec = S.idx && S.idx.byId.get(id);
+      if (rec && rec.type !== (S.dep.kind)) S.dep.kind = rec.type === 'dataElements' ? 'dataElements' : 'indicators';
+      if (S.tab === 'dep') { if (rec && !$('#drows')) render(); else { drawDepRows(); drawDepMain(); } }
+    }
+
+    /* ----- règles ----- */
+
+    function vRules() {
+      const dis = new Set(S.settings.disabled || []);
+      const cr = S.settings.customRules || [];
+      const opts = (o) => Object.entries(o).map(([k, v]) => `<option value="${esc(k)}">${esc(v)}</option>`).join('');
+      return `
+        <div class="card" style="padding:0"><table><thead><tr><th style="width:34px"></th><th>Règle</th><th>Intitulé</th><th>Gravité</th><th>Description</th></tr></thead><tbody>
+        ${DHA.RULES.map((r) => `<tr><td><input type="checkbox" data-a="toggle" data-v="${r.id}" ${dis.has(r.id) ? '' : 'checked'}></td><td>${r.id}</td><td>${esc(r.nom)}<div class="small muted">${esc(r.objet)}</div></td><td><span class="badge ${r.gravite}">${r.gravite}</span></td><td class="small">${esc(r.description)}</td></tr>`).join('')}
+        </tbody></table></div>
+        <div class="card"><h2>Préfixes autorisés</h2>
+          <div class="row"><input type="text" id="pref" value="${esc((S.settings.allowedPrefixes || []).join(', '))}" placeholder="ex. SMI, CPS, PEV" style="min-width:320px"><button class="b" data-a="prefix">Appliquer</button></div>
+          <div class="small muted">Séparés par des virgules. Liste vide : la règle R17 est inactive.</div></div>
+        <div class="card"><h2>Ajouter une nouvelle règle</h2>
+          ${S.msg && S.tab === 'rules' ? `<div class="${S.msg.k}">${esc(S.msg.t)}</div>` : ''}
+          <div class="row">
+            <input type="text" id="rn" placeholder="Nom de la règle" style="min-width:240px">
+            <select id="rt">${opts(DHA.CUSTOM_TYPES)}</select>
+            <input type="text" id="rc" placeholder="Champ (name, code, description, numerator, indicatorType.name)" style="min-width:320px">
+          </div>
+          <div class="row">
+            <select id="ro">${opts(DHA.CUSTOM_OPS)}</select>
+            <input type="text" id="rv" placeholder="Valeur">
+            <select id="rg"><option value="info">info</option><option value="moyenne">moyenne</option><option value="haute">haute</option></select>
+            <input type="text" id="rm" placeholder="Message affiché (facultatif)" style="min-width:240px">
+            <button class="b p" data-a="addrule">Ajouter</button>
+          </div>
+          <div class="small muted">Exemple : objet Indicateurs, champ <span class="mono">name</span>, condition « ne correspond pas à l'expression », valeur <span class="mono">^(SMI|CPS|PEV)_</span>.</div>
+          ${cr.length ? `<table style="margin-top:8px"><thead><tr><th style="width:34px"></th><th>Règle</th><th>Condition</th><th>Gravité</th><th></th></tr></thead><tbody>${cr.map((r, i) => `<tr><td><input type="checkbox" data-a="ctoggle" data-v="${i}" ${r.actif === false ? '' : 'checked'}></td><td>${esc(r.nom)}</td><td class="small">${esc(DHA.CUSTOM_TYPES[r.type] || r.type)} · ${esc(r.champ)} ${esc(DHA.CUSTOM_OPS[r.op] || r.op)} ${esc(r.valeur || '')}</td><td><span class="badge ${r.gravite}">${r.gravite}</span></td><td><button class="b" data-a="cdel" data-v="${i}">Supprimer</button></td></tr>`).join('')}</tbody></table>` : ''}
+        </div>
+        <div class="card"><h2>Partage des règles</h2>
+          <div class="row"><button class="b" data-a="rexport">Exporter (JSON)</button><label class="b">Importer<input type="file" accept=".json,application/json" data-a="rimport"></label></div></div>`;
+    }
+
+    /* ----- aide ----- */
+
+    function vHelp() {
+      const dt = (a) => a.map(([k, v]) => `<tr><th style="width:210px;position:static">${esc(k)}</th><td>${v}</td></tr>`).join('');
+      return `
+        <div class="card"><h2>Principe</h2>
+          <p style="margin:0">L'outil lit la configuration de DHIS2 (jamais les valeurs rapportées), la range dans un instantané, puis applique des règles de cohérence. Il ne modifie rien dans DHIS2 : les corrections se font ensuite dans DHIS2, par l'équipe, objet par objet.</p></div>
+        <div class="card" style="padding:0"><table><tbody>${dt([
+          ['Instantané', "Copie datée de la configuration de DHIS2 (indicateurs, éléments de données, groupes, formulaires, visualisations, cartes, tableaux de bord). C'est un fichier : on peut l'enregistrer, le recharger et le comparer à un autre."],
+          ['Constat', "Un objet signalé par une règle. Un même objet peut faire l'objet de plusieurs constats."],
+          ['Règle', "Un contrôle automatique. Les règles de la liste sont fournies avec l'outil ; on peut en ajouter, désactiver ou régler les préfixes autorisés."],
+          ['Gravité', "<b>Haute</b> : anomalie qui fausse ou bloque (référence introuvable, par exemple). <b>Moyenne</b> : doublon ou incohérence à traiter. <b>Info</b> : point d'harmonisation ou de ménage, sans urgence."],
+          ['Dépendants', "Nombre d'objets de DHIS2 qui s'appuient sur l'indicateur ou l'élément de données : visualisations, cartes, visualisations d'événements, formules d'autres indicateurs, règles de validation, prédicteurs. Les formulaires de saisie ne sont pas comptés. À 0, la suppression n'a aucun effet dans DHIS2."],
+          ['Groupe de doublons', "Les objets d'un même groupe sont doublons les uns des autres. Le nom affiché est le libellé commun, sans préfixe. La mention « n objets » donne la taille du groupe."],
+          ['Doublon de formule', "Deux indicateurs ou plus ayant exactement le même numérateur et le même dénominateur, quels que soient leurs noms."],
+          ['Même libellé hors préfixe', "Libellés identiques une fois le préfixe retiré (par exemple SMI_ et CPS_), avec des formules différentes. Cela relève de l'harmonisation des noms."],
+          ['Référence introuvable', "Une formule cite un élément de données, un indicateur ou une constante qui n'existe plus. L'indicateur ne peut pas être calculé correctement."],
+          ['Préfixe', "Début du nom qui indique le programme ou le domaine (SMI, CPS, PEV…). La règle sur les préfixes autorisés compare les noms à la liste que vous définissez dans l'onglet Règles."],
+          ['Recherche', "Recherche par nom, code ou identifiant dans toutes les collections de l'instantané, avec filtre par type et export CSV. Les groupes d'éléments de données n'apparaissent qu'après une nouvelle lecture de DHIS2."],
+          ['Groupes', "Dans Dépendances et Liste ciblée, les groupes d'indicateurs auxquels appartient l'objet sont indiqués à titre d'information. L'appartenance à un groupe n'est pas une dépendance et ne bloque aucune suppression."],
+          ['Liste ciblée', "Dépendances d'une liste d'indicateurs fournie par fichier CSV ou collée. Pour chacun : objets qui en dépendent directement (visualisations, cartes, formules d'autres indicateurs, règles de validation), objets qui en dépendent indirectement par une formule, et tableaux de bord concernés. Export de la synthèse et du détail."],
+          ['Traitement', "Pour chaque constat, on choisit une décision et on peut écrire une remarque. <b>Garder</b> et <b>Remplacer</b> s'appliquent aux groupes de doublons de formule : on garde un indicateur et les autres sont remplacés par lui. <b>Supprimer</b> vaut pour un objet non utilisé. <b>Renommer</b> et <b>Corriger à la main</b> sont repris tels quels, avec la remarque, dans la liste d'étapes. <b>Ignorer</b> signifie que le constat est accepté."],
+          ['Plan et simulation', "Le plan se construit à partir des décisions saisies. La simulation les applique sur une copie de l'instantané et indique ce qui serait modifié, ce qui serait bloqué (objet encore utilisé) et les constats résolus ou nouveaux. Rien n'est envoyé à DHIS2."],
+          ['Étapes (CSV)', "Liste ordonnée destinée à l'équipe : sauvegarde, redirection des objets concernés, mise à l'écart des doublons, contrôle, puis suppression après une période d'observation."],
+          ['Lecture incomplète', "Le serveur n'a pas pu fournir certains objets. Les constats qui s'y rapportent peuvent manquer."],
+          ['Limite', "Les usages hors DHIS2 (Superset, applications tierces, rapports) ne sont pas visibles. Avant de supprimer un objet, vérifier qu'aucun outil externe ne le lit."],
+        ])}</tbody></table></div>
+        <div class="card" style="padding:0"><table><thead><tr><th style="width:50px">Règle</th><th>Intitulé</th><th>Gravité</th><th>Ce qu'elle détecte</th></tr></thead><tbody>
+          ${DHA.RULES.map((r) => `<tr><td>${r.id}</td><td>${esc(r.nom)}</td><td><span class="badge ${r.gravite}">${r.gravite}</span></td><td class="small">${esc(r.description)}</td></tr>`).join('')}
+        </tbody></table></div>`;
+    }
+
+    /* ----- comparaison ----- */
+
+    function vDiff() {
+      const d = S.diff;
+      return `
+        ${S.diffNote ? `<div class="warn">${esc(S.diffNote)}</div>` : ''}
+        <p class="muted">Compare l'instantané chargé (après) à un instantané plus ancien (avant), par exemple avant et après un nettoyage.</p>
+        <div class="row"><label class="b">Charger l'instantané « avant »<input type="file" accept=".json,application/json" data-a="loadprev"></label>${S.prev ? `<span class="muted">Avant : ${esc(new Date(S.prev.meta.takenAt).toLocaleString('fr-FR'))}</span>` : ''}</div>
+        ${S.msg && S.tab === 'diff' ? `<div class="${S.msg.k}">${esc(S.msg.t)}</div>` : ''}
+        ${d ? `<div class="card" style="padding:0"><table><thead><tr><th>Objets</th><th class="n">Avant</th><th class="n">Après</th><th class="n">Ajoutés</th><th class="n">Supprimés</th><th class="n">Modifiés</th></tr></thead><tbody>
+          ${Object.entries(d).map(([k, v]) => `<tr data-a="dtype" data-v="${k}" style="cursor:pointer;${S.dtype === k ? 'background:#e8f0fb' : ''}"><td>${esc(LABELS[k] || k)}</td><td class="n">${v.avant}</td><td class="n">${v.apres}</td><td class="n">${v.added.length}</td><td class="n">${v.removed.length}</td><td class="n">${v.changed.length}</td></tr>`).join('')}</tbody></table></div>
+          ${diffDetail()}` : ''}`;
+    }
+
+    function diffRows() {
+      const v = S.diff && S.diff[S.dtype];
+      if (!v) return [];
+      return v.added.map((x) => ({ k: 'ajouté', name: x.name, id: x.id, d: '' })).concat(v.removed.map((x) => ({ k: 'supprimé', name: x.name, id: x.id, d: '' })), v.changed.map((x) => ({ k: 'modifié', name: x.name, id: x.id, d: (x.avant !== x.name ? `ancien nom : ${x.avant} · ` : '') + x.champs })));
+    }
+    function diffDetail() {
+      const r = diffRows();
+      return `<div class="row"><b>${esc(LABELS[S.dtype] || S.dtype)}</b><span class="muted">${r.length} changement(s)</span><span class="grow"></span><button class="b" data-a="dcsv">Exporter en CSV</button></div>
+        <table><tbody>${r.slice(0, 300).map((x) => `<tr><td><span class="badge ${x.k === 'supprimé' ? 'haute' : x.k === 'modifié' ? 'moyenne' : 'info'}">${x.k}</span></td><td>${esc(x.name)}<div class="mono">${esc(x.id)}</div></td><td class="small">${esc(x.d)}</td></tr>`).join('')}</tbody></table>${r.length > 300 ? '<div class="muted small">Les 300 premiers changements sont affichés, le CSV contient la liste complète.</div>' : ''}`;
+    }
+
+    /* ------------------------- événements ------------------------- */
+
+    async function applyAndRender() { await saveSettings(); run(); render(); }
+
+    function svgExport() {
+      const nb = DHA.neighbors(S.snap, S.idx, S.dep.sel);
+      if (!nb) return;
+      const d = diagram(nb, S.dep.exp);
+      const svg = d.svg.replace(/ style="[^"]*"><(?!\/)/, '><').replace('<svg ', `<svg style="background:#fff" `);
+      const name = (nb.center.name || 'schema').replace(/[^\w]+/g, '_').slice(0, 50);
+      download(`dependances_${name}.svg`, '<?xml version="1.0" encoding="UTF-8"?>\n' + svg, 'image/svg+xml');
+    }
+
+    box.addEventListener('click', async (e) => {
+      const t = e.target.closest('[data-a]');
+      if (!t || t.tagName === 'INPUT') return;
+      const dd = t.closest('details.dd'); if (dd && t.dataset.a !== 'fschem') dd.removeAttribute('open');
+      const a = t.dataset.a;
+      const v = t.dataset.v;
+      if (a === 'tab') { S.tab = v; S.msg = null; S.plan.note = null; S.tgt.msg = null; render(); }
+      else if (a === 'close') opt.onClose && opt.onClose();
+      else if (a === 'updhide') { S.updHidden = true; render(); }
+      else if (a === 'extract') extract();
+      else if (a === 'save') download(`instantane_dhis2_${stamp()}.json`, JSON.stringify(S.snap), 'application/json');
+      else if (a === 'sev') { S.f.sev = v; S.f.page = 0; if (S.f.rule && v && (S.stats.find((s) => s.id === S.f.rule) || {}).gravite !== v) S.f.rule = ''; render(); }
+      else if (a === 'rule') { S.f.rule = v; S.f.page = 0; drawFindSide(); drawFindings(); }
+      else if (a === 'fside') { S.f.side = !S.f.side; render(); }
+      else if (a === 'pg') { S.f.page += Number(v); drawFindings(); }
+      else if (a === 'csv') {
+        const cols = [
+          { label: 'Règle', key: 'rule' }, { label: 'Intitulé de la règle', key: 'ruleName' }, { label: 'Gravité', key: 'sev' }, { label: 'Type', key: 'type' }, { label: 'Objet', key: 'name' },
+          { label: 'Identifiant', key: 'id' }, { label: 'Constat', key: 'msg' }, { label: 'Indication', key: 'hint' }, { label: 'Décision', get: (f) => DEC_LABEL[decOf(f)] || '' }, { label: 'Remarque', get: (f) => (S.notes[nkey(f)] || {}).t || '' }, { label: 'Groupe de doublons', key: 'grpLabel' }, { label: 'Objets dans le groupe', key: 'grpSize' }, { label: 'Dépendants', get: (f) => (f.used === null || f.used === undefined ? '' : f.used) },
+        ];
+        download(`constats_dhis2_${stamp()}.csv`, DHA.toCsv(filtered(), cols), 'text/csv;charset=utf-8');
+      }
+      else if (a === 'stype') { S.srch.type = v; S.srch.page = 0; drawSrch(); }
+      else if (a === 'spg') { S.srch.page += Number(v); drawSrch(); }
+      else if (a === 'scsv') download(`recherche_dhis2_${stamp()}.csv`, DHA.toCsv(srchFiltered(), [{ label: 'Type', key: 'label' }, { label: 'Nom', key: 'name' }, { label: 'Identifiant', key: 'id' }, { label: 'Code', key: 'code' }, { label: 'Groupes / contenu', key: 'extra' }]), 'text/csv;charset=utf-8');
+      else if (a === 'dkind') { S.dep.kind = v; S.dep.q = ''; S.dep.grp = ''; S.dep.use = ''; S.dep.page = 0; S.dep.sel = null; S.dep.hist = []; render(); }
+      else if (a === 'sel') selectDep(v, false);
+      else if (a === 'node') selectDep(v, true);
+      else if (a === 'dback') { const p = S.dep.hist.pop(); if (p) selectDep(p, false); }
+      else if (a === 'dtoggle') { S.dep.collapsed = !S.dep.collapsed; const d = $('.dep'); if (d) d.classList.toggle('col', S.dep.collapsed); drawDepMain(); }
+      else if (a === 'dsub') { S.dep.sub = v; drawDepMain(); }
+      else if (a === 'dpg') { S.dep.page += Number(v); drawDepRows(); }
+      else if (a === 'exp') { S.dep.exp[v] = !S.dep.exp[v]; drawDepMain(); }
+      else if (a === 'dsvg') svgExport();
+      else if (a === 'prefix') {
+        S.settings.allowedPrefixes = ($('#pref').value || '').split(',').map((s) => s.trim()).filter(Boolean);
+        await applyAndRender();
+      }
+      else if (a === 'addrule') {
+        const nom = $('#rn').value.trim();
+        const champ = $('#rc').value.trim();
+        if (!nom || !champ) { S.msg = { k: 'err', t: 'Renseignez le nom et le champ de la règle.' }; render(); return; }
+        S.settings.customRules.push({ id: 'P' + (S.settings.customRules.length + 1), nom, type: $('#rt').value, champ, op: $('#ro').value, valeur: $('#rv').value, gravite: $('#rg').value, message: $('#rm').value.trim(), actif: true });
+        S.msg = null;
+        await applyAndRender();
+      }
+      else if (a === 'cdel') { S.settings.customRules.splice(Number(v), 1); await applyAndRender(); }
+      else if (a === 'rexport') download('regles_audit_dhis2.json', JSON.stringify({ disabled: S.settings.disabled, allowedPrefixes: S.settings.allowedPrefixes, customRules: S.settings.customRules }, null, 2), 'application/json');
+      else if (a === 'tgtpastego') await setTargets($('#tgtpaste').value, '');
+      else if (a === 'tgtclear') { S.tgt.ids = []; S.tgt.rows = null; S.tgt.msg = null; await saveTgt(); render(); }
+      else if (a === 'tgtgo') { S.tab = 'dep'; S.dep.sub = 'schema'; render(); selectDep(v, false); }
+      else if (a === 'frpt') {
+        const tl = S.f.rule ? `Constats ${S.f.rule} : ${((S.stats.find((s) => s.id === S.f.rule) || {}).nom) || ''}` : 'Constats de l\'audit des métadonnées DHIS2';
+        download(`constats_${S.f.rule || 'toutes_regles'}_${stamp()}.html`, buildFindingsReport(filtered(), tl, { schemas: S.f.schemas !== false }), 'text/html;charset=utf-8');
+      }
+      else if (a === 'tgtrpt') {
+        download(`dependances_liste_ciblee_${stamp()}.html`, buildReport(tgtFiltered(), 'Dépendances des indicateurs de la liste'), 'text/html;charset=utf-8');
+      }
+      else if (a === 'dhtml' && S.dep.sel) {
+        const r = DHA.targetDeps(S.idx, [S.dep.sel]);
+        download(`fiche_dependances_${String(nameOf(S.dep.sel)).replace(/[^\w]+/g, '_').slice(0, 40)}_${stamp()}.html`, buildReport(r, 'Dépendances : ' + nameOf(S.dep.sel)), 'text/html;charset=utf-8');
+      }
+      else if (a === 'tgtcsv') {
+        const cols = [{ label: 'Indicateur', key: 'name' }, { label: 'Identifiant', key: 'id' }, { label: 'Statut', get: tgtStatus }, { label: 'Dépendants directs', get: (r) => r.direct.length }]
+          .concat(TCOLS.map(([k, l]) => ({ label: l, get: (r) => r.counts[k] || 0 })), [{ label: 'Autres (événements, prédicteurs)', get: tgtOther }, { label: 'Dépendants indirects', get: (r) => r.indirect.length }, { label: 'Groupes', get: (r) => r.groups.join(' ; ') }, { label: 'Tableaux de bord concernés', get: (r) => r.dashboards.join(' ; ') }]);
+        download(`liste_ciblee_synthese_${stamp()}.csv`, DHA.toCsv(tgtFiltered(), cols), 'text/csv;charset=utf-8');
+      }
+      else if (a === 'tgtdet') {
+        const rows = [];
+        tgtFiltered().forEach((r) => {
+          if (!r.found) rows.push({ ind: r.id, id: r.id, niv: '', t: '', n: '', did: '', via: '', d: '', st: 'Introuvable' });
+          else if (!r.direct.length) rows.push({ ind: r.name, id: r.id, niv: '', t: '', n: '', did: '', via: '', d: '', st: 'Sans dépendant' });
+          r.direct.forEach((u) => rows.push({ ind: r.name, id: r.id, niv: 'direct', t: u.t, n: u.name, did: u.id, via: '', d: u.dashboards.join(' ; '), st: '' }));
+          r.indirect.forEach((u) => rows.push({ ind: r.name, id: r.id, niv: 'indirect', t: u.t, n: u.name, did: u.id, via: u.via, d: u.dashboards.join(' ; '), st: '' }));
+        });
+        download(`liste_ciblee_detail_${stamp()}.csv`, DHA.toCsv(rows, [{ label: 'Indicateur', key: 'ind' }, { label: 'Identifiant', key: 'id' }, { label: 'Statut', key: 'st' }, { label: 'Niveau', key: 'niv' }, { label: 'Type du dépendant', key: 't' }, { label: 'Dépendant', key: 'n' }, { label: 'Identifiant du dépendant', key: 'did' }, { label: 'Via (indicateur intermédiaire)', key: 'via' }, { label: 'Tableaux de bord', key: 'd' }]), 'text/csv;charset=utf-8');
+      }
+      else if (a === 'propose') propose();
+      else if (a === 'pclear') { S.notes = {}; S.plan.sim = null; S.plan.note = null; await saveNotes(); render(); }
+      else if (a === 'psim') {
+        S.plan.note = null;
+        S.plan.sim = DHA.simulate(S.snap, derivePlan().actions, S.settings);
+        render();
+      }
+      else if (a === 'psteps' && S.plan.sim) {
+        download(`plan_correction_etapes_${stamp()}.csv`, DHA.toCsv(DHA.planSteps(S.plan.sim, derivePlan().manual), [{ label: 'Étape', key: 'etape' }, { label: 'Action', key: 'action' }, { label: 'Objet', key: 'objet' }, { label: 'Type', key: 'type' }, { label: 'Identifiant', key: 'id' }, { label: 'Référence', key: 'detail' }]), 'text/csv;charset=utf-8');
+      }
+      else if (a === 'psnap' && S.plan.sim) download(`instantane_simule_${stamp()}.json`, JSON.stringify(S.plan.sim.snap), 'application/json');
+      else if (a === 'pdiff' && S.plan.sim) {
+        S.prev = null; S.diff = DHA.diff(S.snap, S.plan.sim.snap);
+        S.diffNote = "Simulation du plan : « avant » est l'instantané chargé, « après » est le résultat simulé.";
+        S.tab = 'diff'; S.msg = null; render();
+      }
+      else if (a === 'pexport') download(`decisions_audit_dhis2_${stamp()}.json`, JSON.stringify({ decisions: S.notes }, null, 2), 'application/json');
+      else if (a === 'dtype') { S.dtype = v; render(); }
+      else if (a === 'dcsv') {
+        download(`comparaison_${S.dtype}_${stamp()}.csv`, DHA.toCsv(diffRows(), [{ label: 'Changement', key: 'k' }, { label: 'Objet', key: 'name' }, { label: 'Identifiant', key: 'id' }, { label: 'Détail', key: 'd' }]), 'text/csv;charset=utf-8');
+      }
+    });
+
+    box.addEventListener('change', async (e) => {
+      const t = e.target;
+      const a = t.dataset && t.dataset.a;
+      const f = t.dataset && t.dataset.f;
+      if (a === 'hz') { S.f.hideZero = t.checked; drawFindSide(); return; }
+      if (f === 'sevsel') { S.f.sev = t.value; S.f.page = 0; if (S.f.rule && t.value && (S.stats.find((s) => s.id === S.f.rule) || {}).gravite !== t.value) S.f.rule = ''; render(); return; }
+      if (f === 'rulesel') { S.f.rule = t.value; S.f.page = 0; drawFindSide(); drawFindings(); return; }
+      if (f === 'tgtuse') { S.tgt.use = t.value; drawTgt(); return; }
+      if (a === 'tgtfile' && t.files[0]) {
+        const fr = new FileReader();
+        fr.onload = () => setTargets(String(fr.result), t.files[0].name);
+        fr.onerror = () => { S.tgt.msg = { k: 'err', t: 'Lecture du fichier impossible.' }; render(); };
+        fr.readAsText(t.files[0]);
+        return;
+      }
+      if (f === 'dec1') { await setNote(t.dataset.k, { d: t.value }); S.plan.note = null; drawFindings(); return; }
+      if (f === 'note1') { await setNote(t.dataset.k, { t: t.value.trim() }); return; }
+      if (f === 'dec') { S.f.dec = t.value; S.f.page = 0; drawFindings(); return; }
+      if (a === 'pimport' && t.files[0]) {
+        try {
+          const j = await readJson(t.files[0]);
+          if (!j.decisions || typeof j.decisions !== 'object') throw new Error("Ce fichier n'est pas un export de décisions de cet outil.");
+          S.notes = Object.assign({}, S.notes, j.decisions);
+          S.plan.sim = null; S.plan.note = { k: 'ok', t: 'Décisions importées.' }; await saveNotes(); render();
+        } catch (err) { S.plan.note = { k: 'err', t: err.message }; render(); }
+        return;
+      }
+      if (f === 'type') { S.f.type = t.value; S.f.page = 0; drawFindings(); return; }
+      if (f === 'dgrp') { S.dep.grp = t.value; S.dep.page = 0; drawDepRows(); return; }
+      if (f === 'duse') { S.dep.use = t.value; S.dep.page = 0; drawDepRows(); return; }
+      if (f === 'dsort') { S.dep.sort = t.value; S.dep.page = 0; drawDepRows(); return; }
+      if (a === 'toggle') {
+        const s = new Set(S.settings.disabled || []);
+        if (t.checked) s.delete(t.dataset.v); else s.add(t.dataset.v);
+        S.settings.disabled = [...s];
+        await applyAndRender();
+      } else if (a === 'fschem') {
+        S.f.schemas = t.checked;
+      } else if (a === 'ctoggle') {
+        S.settings.customRules[Number(t.dataset.v)].actif = t.checked;
+        await applyAndRender();
+      } else if (a === 'loadfile' && t.files[0]) {
+        try { S.msg = { k: 'ok', t: 'Instantané chargé.' }; setSnapshot(await readJson(t.files[0]), 'snap'); } catch (err) { S.msg = { k: 'err', t: err.message }; render(); }
+      } else if (a === 'loadprev' && t.files[0]) {
+        try {
+          const p = await readJson(t.files[0]);
+          if (!p.data || !p.meta) throw new Error("Ce fichier n'est pas un instantané de cet outil.");
+          S.prev = p; S.msg = null; S.diffNote = null; S.diff = S.snap ? DHA.diff(S.prev, S.snap) : null; render();
+        } catch (err) { S.msg = { k: 'err', t: err.message }; render(); }
+      } else if (a === 'rimport' && t.files[0]) {
+        try {
+          const j = await readJson(t.files[0]);
+          S.settings = { disabled: j.disabled || [], allowedPrefixes: j.allowedPrefixes || [], customRules: j.customRules || [] };
+          await applyAndRender();
+        } catch (err) { S.msg = { k: 'err', t: err.message }; render(); }
+      }
+    });
+
+    box.addEventListener('input', (e) => {
+      const f = e.target.dataset && e.target.dataset.f;
+      if (f === 'q') { S.f.q = e.target.value; S.f.page = 0; drawFindings(); }
+      else if (f === 'tgtq') { S.tgt.q = e.target.value; drawTgt(); }
+      else if (f === 'sq') { S.srch.q = e.target.value; S.srch.page = 0; drawSrch(); }
+      else if (f === 'dq') { S.dep.q = e.target.value; S.dep.page = 0; drawDepRows(); }
+    });
+
+    /* ------------------------- démarrage ------------------------- */
+
+    store.get(TKEY).then((a) => { if (Array.isArray(a)) { S.tgt.ids = a; S.tgt.rows = null; render(); } });
+    store.get(NKEY).then((n) => { if (n && typeof n === 'object') { S.notes = n; render(); } });
+    store.get(KEY).then((s) => {
+      if (s && typeof s === 'object') S.settings = { disabled: s.disabled || [], allowedPrefixes: s.allowedPrefixes || [], customRules: s.customRules || [] };
+      if (S.snap) run();
+      render();
+    });
+    render();
+
+    return {
+      state: S,
+      loadSnapshot: (snap, tab) => setSnapshot(snap, tab),
+      selectDep: (id) => selectDep(id, false),
+      render,
+      go: (tab) => { S.tab = tab; render(); },
+    };
+  };
+})(typeof window !== 'undefined' ? window : globalThis);
