@@ -1,11 +1,8 @@
 {
-  "version": "0.3.2",
+  "version": "0.3.3",
   "date": "2026-12-10",
   "download": "https://github.com/jack-junior/audit-metadonnees-dhis2/releases/latest",
   "notes": [
-    "Nouvelles règles de valeurs : comparaison de données agrégées, comme les règles de validation de DHIS2",
-    "Règles personnalisées : plusieurs conditions, listes d'identifiants, champs calculés, test avant ajout",
-    "Nouvel onglet Comparer : deux indicateurs ou éléments de données, champ par champ",
-    "Rapport HTML : schémas en grande fenêtre et filtres ; recherche par identifiant dans Dépendances"
+    "Correction : l'écran ne remonte plus en haut quand on modifie une règle (type d'objet, opérateur, ajout d'une condition)"
   ]
 }
