@@ -163,3 +163,23 @@ assert.strictEqual(d.indicators.added.length, 1); assert.strictEqual(d.indicator
   assert.strictEqual(fl[0].type, 'valeur'); assert.ok(/10 <= 8 est faux/.test(fl[0].msg));
   console.log('règles de valeurs : ok');
 })().catch((e) => { console.error(e); process.exit(1); });
+
+// ---- dates, auteurs et ancienneté ----
+{
+  const old = new Date(Date.now() - 800 * 86400000).toISOString(), recent = new Date(Date.now() - 5 * 86400000).toISOString();
+  const m = DHA.metaOf({ created: old, lastUpdated: recent, createdBy: { name: 'Awa', username: 'aw' }, lastUpdatedBy: { username: 'kt' } });
+  assert.strictEqual(m.createdBy, 'Awa (aw)'); assert.strictEqual(m.lastUpdatedBy, 'kt');
+  assert.ok(m.ageDays >= 799 && m.ageDays <= 801 && m.idleDays === 5);
+  assert.deepStrictEqual(DHA.metaOf({}), { created: '', lastUpdated: '', createdBy: '', lastUpdatedBy: '', ageDays: '', idleDays: '' });
+  const snap = { meta: {}, data: Object.assign({}, DHA.EMPTY_DATA || {}, { indicators: [
+    { id: 'IND00000001', name: 'ancien', created: old, lastUpdated: old },
+    { id: 'IND00000002', name: 'récent', created: recent, lastUpdated: recent },
+    { id: 'IND00000003', name: 'sans date' },
+  ] }) };
+  const r = DHA.analyze(snap, { customRules: [{ id: 'P1', nom: 'vieux', type: 'indicators', conditions: [{ champ: 'calc.age_jours', op: 'sup', valeur: '365' }], combine: 'et', gravite: 'info', actif: true }] });
+  const hit = r.findings.filter((f) => f.rule === 'P1').map((f) => f.id);
+  assert.deepStrictEqual(hit, ['IND00000001'], 'règle sur l’ancienneté');
+  assert.ok(DHA.CALC_FIELDS['calc.age_jours'] && DHA.CALC_FIELDS['calc.inactif_jours']);
+  assert.ok(/createdBy\[name,username\]/.test(DHA.SPECS.find((x) => x.key === 'indicators').fields));
+  console.log('dates et ancienneté : ok');
+}

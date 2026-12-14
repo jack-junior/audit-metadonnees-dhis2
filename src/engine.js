@@ -6,7 +6,7 @@
 (function (g) {
   'use strict';
   const DHA = (g.DHA = g.DHA || {});
-  DHA.VERSION = '0.3.3';
+  DHA.VERSION = '0.3.4';
 
   /* ------------------------------------------------------------------ */
   /* 1. Extraction de l'instantané (GET seulement)                       */
@@ -16,10 +16,10 @@
     'dataDimensionItems[indicator[id],dataElement[id],dataElementOperand[dataElement[id]],programIndicator[id],reportingRate[dataSet[id]]]';
 
   const SPECS = [
-    { key: 'indicators', fields: 'id,name,shortName,decimals,annualized,code,description,numerator,denominator,indicatorType[id,name,factor],indicatorGroups[id,name],created,lastUpdated' },
+    { key: 'indicators', fields: 'id,name,shortName,decimals,annualized,code,description,numerator,denominator,indicatorType[id,name,factor],indicatorGroups[id,name],created,lastUpdated,createdBy[name,username],lastUpdatedBy[name,username]' },
     { key: 'indicatorGroups', fields: 'id,name,indicators~size' },
     { key: 'indicatorTypes', fields: 'id,name,factor' },
-    { key: 'dataElements', fields: 'id,name,shortName,code,description,domainType,valueType,aggregationType,zeroIsSignificant,optionSet[id,name],categoryCombo[id,name],dataSetElements[dataSet[id]],dataElementGroups[id,name],created,lastUpdated' },
+    { key: 'dataElements', fields: 'id,name,shortName,code,description,domainType,valueType,aggregationType,zeroIsSignificant,optionSet[id,name],categoryCombo[id,name],dataSetElements[dataSet[id]],dataElementGroups[id,name],created,lastUpdated,createdBy[name,username],lastUpdatedBy[name,username]' },
     { key: 'dataElementGroups', fields: 'id,name,dataElements~size', pageSize: 100 },
     { key: 'dataSets', fields: 'id,name,periodType,dataSetElements~size', pageSize: 200 },
     { key: 'visualizations', fields: 'id,name,' + VIZ_ITEMS },
@@ -532,6 +532,8 @@
     'calc.groupes': 'Noms des groupes (séparés par « ; »)',
     'calc.prefixe': 'Préfixe du nom (avant le premier « _ »)',
     'calc.longueur_nom': 'Longueur du nom',
+    'calc.age_jours': 'Âge en jours (depuis la création)',
+    'calc.inactif_jours': 'Jours depuis la dernière modification',
   };
 
   function getPath(o, path) {
@@ -543,6 +545,15 @@
     };
     return walk(o, String(path || '').split('.').filter(Boolean));
   }
+  const DAY = 86400000;
+  const daysSince = (iso) => { const t = Date.parse(iso || ''); return Number.isNaN(t) ? '' : Math.max(0, Math.floor((Date.now() - t) / DAY)); };
+  const who = (u) => (u && (u.name || u.username)) ? (u.name || '') + (u.username && u.name ? ' (' + u.username + ')' : (u.username || '')) : '';
+  // Dates et auteurs d'un objet, tels que lus dans DHIS2 (vide si absents)
+  DHA.metaOf = (o) => ({
+    created: (o && o.created) || '', lastUpdated: (o && o.lastUpdated) || '',
+    createdBy: who(o && o.createdBy), lastUpdatedBy: who(o && o.lastUpdatedBy),
+    ageDays: daysSince(o && o.created), idleDays: daysSince(o && o.lastUpdated),
+  });
   function calcOf(c, type, o) {
     const idx = c.idx;
     const groups = (type === 'indicators' ? o.indicatorGroups : type === 'dataElements' ? o.dataElementGroups : null) || [];
@@ -556,6 +567,8 @@
       groupes: groups.map((g) => g.name).join('; '),
       prefixe: name.indexOf('_') > 0 ? name.slice(0, name.indexOf('_')) : '',
       longueur_nom: name.length,
+      age_jours: daysSince(o.created),
+      inactif_jours: daysSince(o.lastUpdated),
     };
   }
   const listOf = (arg) => String(arg || '').split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean);

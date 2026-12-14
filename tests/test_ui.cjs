@@ -83,7 +83,42 @@ const snap = { meta: { tool: 'x', toolVersion: '0.1.0', takenAt: new Date().toIS
   assert.ok(downloads.length > nDl, 'rapport HTML déclenché');
   // ordre des onglets
   const tabs = [...box.querySelectorAll('.tab')].map((x) => x.textContent.replace(/\s*\(.*/, ''));
-  assert.deepStrictEqual(tabs, ['Instantané', 'Règles', 'Constats', 'Recherche', 'Dépendances', 'Comparer', 'Liste ciblée', 'Plan', 'Avant / après', 'Aide'], 'ordre des onglets');
+  assert.deepStrictEqual(tabs, ['Instantané', 'Règles', 'Constats', 'Recherche', 'Dépendances', 'Comparer', 'Liste ciblée', 'Aide'], 'outils de décision masqués par défaut');
+  assert.ok(!box.querySelector('select[data-f="dec1"]') && !box.querySelector('[data-a="propose"]') && !box.querySelector('select[data-f="dec"]'), 'colonne Traitement masquée');
+  // dates et auteurs : accordéon sous l'identifiant (données fictives ajoutées à l'objet en mémoire)
+  {
+    const ind = ctl.state.snap.data.indicators[0];
+    ind.created = '2019-03-04T10:00:00.000'; ind.lastUpdated = '2024-06-01T10:00:00.000';
+    ind.createdBy = { name: 'Awa Test', username: 'awat' }; ind.lastUpdatedBy = { name: 'Koffi Test', username: 'kt' };
+    const row = ctl.state.findings.find((f) => f.id === ind.id);
+    assert.ok(row, 'un constat sur cet indicateur');
+    ctl.go('find');
+    Object.assign(ctl.state.f, { rule: '', sev: '', type: '', dec: '', page: 0 });
+    ctl.state.f.q = ind.id;
+    box.querySelector('#fq').value = ind.id; box.querySelector('#fq').dispatchEvent(new w.Event('input', { bubbles: true }));
+    const bt = box.querySelector('#fres .mt');
+    assert.ok(bt, 'bouton Détails sous l\'identifiant');
+    assert.ok(!box.querySelector('#fres').textContent.includes('Awa Test'), 'replié par défaut');
+    bt.click();
+    const tx = box.querySelector('#fres').textContent;
+    assert.ok(tx.includes('Awa Test') && tx.includes('Koffi Test') && /04\/03\/2019/.test(tx), 'détail déplié : dates et auteurs');
+    box.querySelector('#fres .mt').click();
+    assert.ok(!box.querySelector('#fres').textContent.includes('Awa Test'), 'se referme');
+    ctl.state.f.q = '';
+    // les auteurs ne sortent dans le rapport que si la case est cochée
+    box.querySelector('#fq').value = ''; box.querySelector('#fq').dispatchEvent(new w.Event('input', { bubbles: true }));
+    const n0 = downloads.length;
+    box.querySelector('button[data-a="frpt"]').click();
+    await new Promise((r) => setTimeout(r, 200));
+    const blob = downloads.slice(n0).find((d) => d && typeof d.size === 'number');
+    const m = await new Promise((res) => { const fr = new w.FileReader(); fr.onload = () => res(String(fr.result)); fr.readAsText(blob); });
+    assert.ok(!m.includes('Awa Test') && /04\/03\/2019/.test(m), 'rapport : dates sans auteurs par défaut');
+  }
+  // activer les outils de décision depuis Instantané
+  ctl.go('snap');
+  { const cb = box.querySelector('input[data-a="pref"][data-v="showDecisions"]'); cb.checked = true; cb.dispatchEvent(new w.Event('change', { bubbles: true })); await new Promise((r) => setTimeout(r, 30)); }
+  assert.deepStrictEqual([...box.querySelectorAll('.tab')].map((x) => x.textContent.replace(/\s*\(.*/, '')), ['Instantané', 'Règles', 'Constats', 'Recherche', 'Dépendances', 'Comparer', 'Liste ciblée', 'Plan', 'Avant / après', 'Aide'], 'onglets de décision affichés sur demande');
+  ctl.go('find');
   assert.ok(!/UNIS|interne/i.test(box.textContent), 'aucune mention superflue');
   // recherche globale
   ctl.go('srch');

@@ -27,6 +27,8 @@
   .tab:hover{color:#1f2933}
   .tab.on{color:#1d4f91;border-bottom-color:#1d4f91;font-weight:600}
   .bd{flex:1;overflow:auto;padding:14px 16px;min-height:0}
+  .mt{background:none;border:0;color:#0969da;cursor:pointer;padding:0;font-size:12px}.mt:hover{text-decoration:underline}
+  .mtp{font-size:12px;background:#f6f8fa;border:1px solid #e5e8eb;border-radius:6px;padding:4px 8px;margin:3px 0;max-width:420px}
   button.b,label.b{appearance:none;border:1px solid #c3ccd5;background:#fff;color:#1f2933;border-radius:6px;padding:5px 11px;font:inherit;cursor:pointer;display:inline-block}
   button.b:hover,label.b:hover{background:#f3f5f7}
   button.p{background:#1d4f91;border-color:#1d4f91;color:#fff}
@@ -120,6 +122,7 @@
   const PAGE = 100;
   const DPAGE = 80;
   const TABS = [['snap', 'Instantané'], ['rules', 'Règles'], ['find', 'Constats'], ['srch', 'Recherche'], ['dep', 'Dépendances'], ['cmp', 'Comparer'], ['tgt', 'Liste ciblée'], ['plan', 'Plan'], ['diff', 'Avant / après'], ['help', 'Aide']];
+  const DECISION_TABS = new Set(['plan', 'diff']);
   const KEY = 'dha_settings_v1';
   const NKEY = 'dha_notes_v1';
   const TKEY = 'dha_target_v1';
@@ -272,6 +275,23 @@
 
     async function saveSettings() { await store.set(KEY, S.settings); }
 
+    S.open = new Set();
+    const fmtD = (iso) => { const t = Date.parse(iso || ''); return Number.isNaN(t) ? '' : new Date(t).toLocaleDateString('fr-FR'); };
+    const ago = (d) => (d === '' ? '' : d < 1 ? "aujourd'hui" : d < 60 ? 'il y a ' + d + ' j' : d < 730 ? 'il y a ' + Math.round(d / 30.4) + ' mois' : 'il y a ' + (Math.round(d / 36.5) / 10).toLocaleString('fr-FR') + ' ans');
+    const metaOfId = (id) => { const r = S.idx && S.idx.byId.get(id); const m = r && DHA.metaOf(r.obj); return m && (m.created || m.lastUpdated || m.createdBy || m.lastUpdatedBy) ? m : null; };
+    function metaHtml(id) {
+      const m = metaOfId(id);
+      if (!m) return '';
+      const line = (lbl, d, dd, by) => d || by ? `<div><span class="muted">${lbl}</span> ${d ? esc(fmtD(d)) + ' <span class="muted">(' + esc(ago(dd)) + ')</span>' : ''}${by ? ' par <b>' + esc(by) + '</b>' : ''}</div>` : '';
+      return `<div class="mtp">${line('Créé le', m.created, m.ageDays, m.createdBy)}${line('Modifié le', m.lastUpdated, m.idleDays, m.lastUpdatedBy)}</div>`;
+    }
+    function metaToggle(key, id) {
+      if (!metaOfId(id)) return '';
+      const o = S.open.has(key);
+      return `<div><button class="mt" data-a="mt" data-v="${esc(key)}" data-id="${esc(id)}">${o ? '▾' : '▸'} Détails</button></div>${o ? metaHtml(id) : ''}`;
+    }
+    const exMeta = (id) => { const m = metaOfId(id); return m ? { created: fmtD(m.created), updated: fmtD(m.lastUpdated), cby: m.createdBy, uby: m.lastUpdatedBy } : { created: '', updated: '', cby: '', uby: '' }; };
+
     function mergeValueFindings() {
       (S.settings.customRules || []).forEach((r) => {
         const res = r.type === 'valeurs' && r.actif !== false && S.valRes[r.id];
@@ -360,7 +380,7 @@
           ${opt.onClose ? '<button class="b" data-a="close">Fermer</button>' : ''}
         </div>
         ${updBanner()}
-        <div class="tabs">${TABS.map(([k, l]) => `<button class="tab ${S.tab === k ? 'on' : ''}" data-a="tab" data-v="${k}">${l}${k === 'find' && S.snap ? ' (' + S.findings.length.toLocaleString('fr-FR') + ')' : ''}</button>`).join('')}</div>
+        <div class="tabs">${TABS.filter(([k]) => S.settings.showDecisions || !DECISION_TABS.has(k)).map(([k, l]) => `<button class="tab ${S.tab === k ? 'on' : ''}" data-a="tab" data-v="${k}">${l}${k === 'find' && S.snap ? ' (' + S.findings.length.toLocaleString('fr-FR') + ')' : ''}</button>`).join('')}</div>
         <div class="bd" id="bd">${body}</div>`;
       { const nb = box.querySelector('.bd'); if (nb && keepTop) nb.scrollTop = keepTop; }
       if (S.snap && S.tab === 'find') { drawFindSide(); drawFindings(); }
@@ -419,7 +439,13 @@
             <button class="b" data-a="save" ${S.snap ? '' : 'disabled'}>Enregistrer l'instantané</button>
             <label class="b">Charger un instantané<input type="file" accept=".json,application/json" data-a="loadfile"></label>
           </div>
-          <div class="small muted">Le fichier contient la configuration (noms, formules, relations), sans valeurs rapportées.</div>
+          <div class="small muted">Le fichier contient la configuration (noms, formules, relations, dates et auteurs de création et de modification), sans valeurs rapportées.</div>
+        </div>
+        <div class="card">
+          <h2>Affichage et exports</h2>
+          <label class="small" style="display:block;margin:4px 0"><input type="checkbox" data-a="pref" data-v="showDecisions" ${S.settings.showDecisions ? 'checked' : ''}> Afficher les outils de décision (colonne Traitement dans Constats, onglets Plan et Avant / après)</label>
+          <label class="small" style="display:block;margin:4px 0"><input type="checkbox" data-a="pref" data-v="exportAuthors" ${S.settings.exportAuthors ? 'checked' : ''}> Inclure les noms des auteurs (création, modification) dans les exports CSV et HTML</label>
+          <div class="small muted">Les dates sont toujours exportées. Les noms d'utilisateurs sont des données personnelles : ils restent dans l'instantané enregistré, mais ne sortent dans les rapports que si cette case est cochée.</div>
         </div>
         ${info}`;
     }
@@ -436,7 +462,7 @@
           <section style="min-width:0">
             <div class="fbar">
               <input type="search" id="fq" data-f="q" placeholder="Rechercher un nom, un message ou un identifiant" value="${esc(S.f.q)}" class="grow">
-              <button class="b" data-a="propose" title="Renseigne une décision par défaut pour les constats affichés qui n'en ont pas : doublons de formule (garder / remplacer) et indicateurs non utilisés (supprimer)">Proposer des décisions</button>
+              ${S.settings.showDecisions ? `<button class="b" data-a="propose" title="Renseigne une décision par défaut pour les constats affichés qui n'en ont pas : doublons de formule (garder / remplacer) et indicateurs non utilisés (supprimer)">Proposer des décisions</button>` : ''}
               <details class="dd">
                 <summary class="b p">Exporter</summary>
                 <div class="menu">
@@ -450,7 +476,7 @@
             <div class="fbar">
               <label class="flt"><span>Gravité</span><select data-f="sevsel"><option value="">Toutes (${S.findings.length.toLocaleString('fr-FR')})</option>${['haute', 'moyenne', 'info'].map((s) => `<option value="${s}" ${S.f.sev === s ? 'selected' : ''}>${esc(SEV_LABEL[s])} (${sevN[s].toLocaleString('fr-FR')})</option>`).join('')}</select></label>
               <label class="flt"><span>Règle</span><select data-f="rulesel" id="rulesel" style="max-width:300px"></select></label>
-              <label class="flt"><span>Traitement</span><select data-f="dec"><option value="">Tous</option><option value="_none" ${S.f.dec === '_none' ? 'selected' : ''}>Sans décision</option>${DECS.map(([k, l]) => `<option value="${k}" ${S.f.dec === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+              ${S.settings.showDecisions ? `<label class="flt"><span>Traitement</span><select data-f="dec"><option value="">Tous</option><option value="_none" ${S.f.dec === '_none' ? 'selected' : ''}>Sans décision</option>${DECS.map(([k, l]) => `<option value="${k}" ${S.f.dec === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>` : ''}
               <label class="flt"><span>Type d'objet</span><select data-f="type"><option value="">Tous</option>${types.map((t) => `<option value="${esc(t)}" ${S.f.type === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
               <button class="b" data-a="fside" style="align-self:flex-end" title="Afficher ou masquer la liste des règles à gauche">${S.f.side ? 'Masquer' : 'Afficher'} la liste des règles</button>
             </div>
@@ -489,8 +515,8 @@
       const rows = all.slice(S.f.page * PAGE, (S.f.page + 1) * PAGE);
       el.innerHTML = `
         <div class="small muted" style="margin:4px 0">${all.length.toLocaleString('fr-FR')} constat(s)${all.length > PAGE ? ` · page ${S.f.page + 1} sur ${pages}` : ''}</div>
-        <table><thead><tr><th>Gravité</th><th>Règle</th><th>Objet</th><th>Constat</th><th class="n" title="Objets DHIS2 qui s'appuient sur celui-ci">Dépendants</th><th>Groupe de doublons</th><th style="min-width:250px">Traitement</th></tr></thead><tbody>
-        ${rows.map((f) => `<tr><td><span class="badge ${f.sev}">${f.sev}</span></td><td title="${esc(f.ruleName)}">${esc(f.rule)}</td><td>${esc(f.name)}<div class="small muted">${esc(f.type)} · <span class="mono">${esc(f.id)}</span></div></td><td>${esc(f.msg)}${f.hint ? `<div class="small muted">${esc(f.hint)}</div>` : ''}</td><td class="n">${f.used === null || f.used === undefined ? '' : f.used}</td><td>${f.grp ? `${esc(f.grpLabel)}<div class="small muted">${f.grpSize} objets</div>` : ''}</td>${traitCell(f)}</tr>`).join('')}
+        <table><thead><tr><th>Gravité</th><th>Règle</th><th>Objet</th><th>Constat</th><th class="n" title="Objets DHIS2 qui s'appuient sur celui-ci">Dépendants</th><th>Groupe de doublons</th>${S.settings.showDecisions ? '<th style="min-width:250px">Traitement</th>' : ''}</tr></thead><tbody>
+        ${rows.map((f) => `<tr><td><span class="badge ${f.sev}">${f.sev}</span></td><td title="${esc(f.ruleName)}">${esc(f.rule)}</td><td>${esc(f.name)}<div class="small muted">${esc(f.type)} · <span class="mono">${esc(f.id)}</span></div>${metaToggle('f:' + f.rule + ':' + f.id, f.id)}</td><td>${esc(f.msg)}${f.hint ? `<div class="small muted">${esc(f.hint)}</div>` : ''}</td><td class="n">${f.used === null || f.used === undefined ? '' : f.used}</td><td>${f.grp ? `${esc(f.grpLabel)}<div class="small muted">${f.grpSize} objets</div>` : ''}</td>${S.settings.showDecisions ? traitCell(f) : ''}</tr>`).join('')}
         </tbody></table>
         ${pages > 1 ? `<div class="row"><button class="b" data-a="pg" data-v="-1" ${S.f.page === 0 ? 'disabled' : ''}>Précédent</button><button class="b" data-a="pg" data-v="1" ${S.f.page >= pages - 1 ? 'disabled' : ''}>Suivant</button></div>` : ''}`;
     }
@@ -629,7 +655,7 @@
         th{background:#f6f8fa;font-size:12px;color:#57606a}td.n,th.n{text-align:right}td.s{font-size:12px}
         section{border-top:2px solid #d0d7de;padding-top:16px;margin-top:28px;page-break-inside:avoid}
         .f{background:#f6f8fa;border:1px solid #e1e5e9;border-radius:6px;padding:8px 10px;margin:8px 0;font-size:12px;word-break:break-word}
-        .diag{overflow:auto;margin:10px 0}.lg{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:#57606a}.lg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}
+        .md{font-size:11px;color:#57606a;margin-top:2px}.md summary{cursor:pointer;color:#0969da}.diag{overflow:auto;margin:10px 0}.lg{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:#57606a}.lg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}
         ul{margin:4px 0 4px 18px;padding:0}a{color:#1d4f91}
         .k{display:flex;gap:12px;flex-wrap:wrap;margin:14px 0}.k div{border:1px solid #e1e5e9;border-radius:6px;padding:8px 14px}.k b{display:block;font-size:20px}
         @media print{.w{max-width:none;padding:0}section{page-break-before:auto}}
@@ -713,6 +739,14 @@
 
 
     /* rapport HTML des constats (une règle, ou tous les constats affichés) avec les dépendances des objets concernés */
+    // Détails repliables dans les rapports HTML (balise details, sans script). Auteurs seulement si l'option est cochée.
+    function reportMeta(id) {
+      const m = metaOfId(id);
+      if (!m) return '';
+      const au = S.settings.exportAuthors;
+      const l = (lbl, d, by) => d || (au && by) ? `<div>${lbl} ${d ? esc(fmtD(d)) : ''}${au && by ? ' par ' + esc(by) : ''}</div>` : '';
+      return `<details class="md"><summary>Détails</summary>${l('Créé le', m.created, m.createdBy)}${l('Modifié le', m.lastUpdated, m.lastUpdatedBy)}</details>`;
+    }
     function buildFindingsReport(fl, title, opts) {
       opts = opts || {};
       const when = new Date().toLocaleString('fr-FR');
@@ -746,7 +780,7 @@
                 : '<span class="m">Aucun dépendant</span>';
             }
           }
-          return `<tr class="fr" data-sev="${f.sev}" data-dep="${depN}" data-rule="${esc(rid)}" data-txt="${esc((f.name + ' ' + f.msg + ' ' + f.id).toLowerCase())}"><td>${esc(f.name)}<div class="mono">${esc(f.type)} · ${esc(f.id)}</div></td><td>${esc(f.msg)}${f.hint ? `<div class="m">${esc(f.hint)}</div>` : ''}</td><td>${f.grp ? esc(f.grpLabel) + `<div class="m">${f.grpSize} objets</div>` : ''}</td><td>${dep}</td><td>${n.d ? `<b>${esc(DEC_LABEL[n.d])}</b>` : ''}${n.t ? `<div class="m">${esc(n.t)}</div>` : ''}</td></tr>`;
+          return `<tr class="fr" data-sev="${f.sev}" data-dep="${depN}" data-rule="${esc(rid)}" data-txt="${esc((f.name + ' ' + f.msg + ' ' + f.id).toLowerCase())}"><td>${esc(f.name)}<div class="mono">${esc(f.type)} · ${esc(f.id)}</div>${reportMeta(f.id)}</td><td>${esc(f.msg)}${f.hint ? `<div class="m">${esc(f.hint)}</div>` : ''}</td><td>${f.grp ? esc(f.grpLabel) + `<div class="m">${f.grpSize} objets</div>` : ''}</td><td>${dep}</td><td>${n.d ? `<b>${esc(DEC_LABEL[n.d])}</b>` : ''}${n.t ? `<div class="m">${esc(n.t)}</div>` : ''}</td></tr>`;
         }).join('');
         return `<div class="rs" data-rule="${esc(rid)}"><h2 class="rh" id="r${esc(rid)}">${esc(rid)} · ${esc(r.nom)} <span class="badge ${r.gravite}">${r.gravite}</span></h2>${r.description ? `<p class="m" style="margin:0 0 6px">${esc(r.description)}</p>` : ''}<div class="m cnt">${arr.length} constat(s)</div><table class="fl"><thead><tr><th>Objet</th><th>Constat</th><th>Groupe de doublons</th><th>Dépendances</th><th>Décision</th></tr></thead><tbody>${rows}</tbody></table></div>`;
       }).join('');
@@ -924,7 +958,7 @@
       const slice = rows.slice(S.srch.page * PS, (S.srch.page + 1) * PS);
       $('#scount').textContent = S.srch.q.trim() ? `${rows.length.toLocaleString('fr-FR')} résultat(s)` : `${rows.length.toLocaleString('fr-FR')} objet(s) au total. Saisir un mot pour filtrer.`;
       $('#stable').innerHTML = rows.length
-        ? `<table class="t"><thead><tr><th>Type</th><th>Nom</th><th>Identifiant</th><th>Code</th><th>Groupes / contenu</th><th></th></tr></thead><tbody>${slice.map((r) => `<tr><td class="small">${esc(r.label)}</td><td>${esc(r.name)}</td><td class="mono">${esc(r.id)}</td><td class="small">${esc(r.code)}</td><td class="small">${esc(r.extra)}</td><td style="white-space:nowrap">${r.k === 'indicators' || r.k === 'dataElements' ? `<button class="b" data-a="tgtgo" data-v="${esc(r.id)}">Schéma</button> <button class="b" data-a="cmpset" data-v="a|${esc(r.id)}" title="Utiliser comme objet A dans Comparer">A</button> <button class="b" data-a="cmpset" data-v="b|${esc(r.id)}" title="Utiliser comme objet B dans Comparer">B</button>` : ''}</td></tr>`).join('')}</tbody></table>`
+        ? `<table class="t"><thead><tr><th>Type</th><th>Nom</th><th>Identifiant</th><th>Code</th><th>Groupes / contenu</th><th></th></tr></thead><tbody>${slice.map((r) => `<tr><td class="small">${esc(r.label)}</td><td>${esc(r.name)}</td><td class="mono">${esc(r.id)}${metaToggle('s:' + r.id, r.id)}</td><td class="small">${esc(r.code)}</td><td class="small">${esc(r.extra)}</td><td style="white-space:nowrap">${r.k === 'indicators' || r.k === 'dataElements' ? `<button class="b" data-a="tgtgo" data-v="${esc(r.id)}">Schéma</button> <button class="b" data-a="cmpset" data-v="a|${esc(r.id)}" title="Utiliser comme objet A dans Comparer">A</button> <button class="b" data-a="cmpset" data-v="b|${esc(r.id)}" title="Utiliser comme objet B dans Comparer">B</button>` : ''}</td></tr>`).join('')}</tbody></table>`
         : '<p class="muted">Aucun résultat.</p>';
       $('#spager').innerHTML = pages > 1 ? `<button class="b" data-a="spg" data-v="-1" ${S.srch.page === 0 ? 'disabled' : ''}>Précédent</button><span class="small muted">Page ${S.srch.page + 1} / ${pages}</span><button class="b" data-a="spg" data-v="1" ${S.srch.page >= pages - 1 ? 'disabled' : ''}>Suivant</button><button class="b" data-a="scsv" style="margin-left:auto">Exporter (CSV)</button>` : `<button class="b" data-a="scsv" style="margin-left:auto">Exporter (CSV)</button>`;
     }
@@ -1103,7 +1137,7 @@
             <button class="b" data-a="dhtml">Exporter la fiche (HTML)</button>
           </div>
           <h2>${esc(o.name)}</h2>
-          <div class="mono">${esc(nb.center.t)} · ${esc(o.id)}${o.code ? ' · code ' + esc(o.code) : ''}</div>
+          <div class="mono">${esc(nb.center.t)} · ${esc(o.id)}${o.code ? ' · code ' + esc(o.code) : ''}</div>${metaToggle('d:' + o.id, o.id)}
           <div class="small" style="margin-top:6px">${nb.groups.length ? `<span class="muted">${rec.type === 'indicators' ? "Groupes d'indicateurs" : "Groupes d'éléments"} :</span> ${nb.groups.map((g) => `<span class="badge info" style="margin-right:4px">${esc(g)}</span>`).join('')}` : `<span class="muted">${S.snap.data[rec.type === 'indicators' ? 'indicatorGroups' : 'dataElementGroups'] || rec.type === 'indicators' ? 'Aucun groupe' : "Groupes d'éléments non lus dans cet instantané (relire DHIS2)"}</span>`}</div>
         </div>`;
       let body;
@@ -1333,13 +1367,18 @@
       else if (a === 'save') download(`instantane_dhis2_${stamp()}.json`, JSON.stringify(S.snap), 'application/json');
       else if (a === 'sev') { S.f.sev = v; S.f.page = 0; if (S.f.rule && v && (S.stats.find((s) => s.id === S.f.rule) || {}).gravite !== v) S.f.rule = ''; render(); }
       else if (a === 'rule') { S.f.rule = v; S.f.page = 0; drawFindSide(); drawFindings(); }
+      else if (a === 'mt') {
+        if (S.open.has(v)) S.open.delete(v); else S.open.add(v);
+        if (S.tab === 'find') drawFindings(); else if (S.tab === 'srch') drawSrch(); else render();
+      }
       else if (a === 'fside') { S.f.side = !S.f.side; render(); }
       else if (a === 'pg') { S.f.page += Number(v); drawFindings(); }
       else if (a === 'csv') {
         const cols = [
           { label: 'Règle', key: 'rule' }, { label: 'Intitulé de la règle', key: 'ruleName' }, { label: 'Gravité', key: 'sev' }, { label: 'Type', key: 'type' }, { label: 'Objet', key: 'name' },
-          { label: 'Identifiant', key: 'id' }, { label: 'Constat', key: 'msg' }, { label: 'Indication', key: 'hint' }, { label: 'Décision', get: (f) => DEC_LABEL[decOf(f)] || '' }, { label: 'Remarque', get: (f) => (S.notes[nkey(f)] || {}).t || '' }, { label: 'Groupe de doublons', key: 'grpLabel' }, { label: 'Objets dans le groupe', key: 'grpSize' }, { label: 'Dépendants', get: (f) => (f.used === null || f.used === undefined ? '' : f.used) },
-        ];
+          { label: 'Identifiant', key: 'id' }, { label: 'Constat', key: 'msg' }, { label: 'Indication', key: 'hint' }, ...(S.settings.showDecisions ? [{ label: 'Décision', get: (f) => DEC_LABEL[decOf(f)] || '' }, { label: 'Remarque', get: (f) => (S.notes[nkey(f)] || {}).t || '' }] : []), { label: 'Groupe de doublons', key: 'grpLabel' }, { label: 'Objets dans le groupe', key: 'grpSize' }, { label: 'Dépendants', get: (f) => (f.used === null || f.used === undefined ? '' : f.used) },
+          { label: 'Créé le', get: (f) => exMeta(f.id).created }, { label: 'Modifié le', get: (f) => exMeta(f.id).updated },
+        ].concat(S.settings.exportAuthors ? [{ label: 'Créé par', get: (f) => exMeta(f.id).cby }, { label: 'Modifié par', get: (f) => exMeta(f.id).uby }] : []);
         download(`constats_dhis2_${stamp()}.csv`, DHA.toCsv(filtered(), cols), 'text/csv;charset=utf-8');
       }
       else if (a === 'stype') { S.srch.type = v; S.srch.page = 0; drawSrch(); }
@@ -1521,6 +1560,10 @@
         if (t.checked) s.delete(t.dataset.v); else s.add(t.dataset.v);
         S.settings.disabled = [...s];
         await applyAndRender();
+      } else if (a === 'pref') {
+        S.settings[t.dataset.v] = t.checked;
+        if (t.dataset.v === 'showDecisions' && !t.checked && DECISION_TABS.has(S.tab)) S.tab = 'snap';
+        await saveSettings(); render();
       } else if (a === 'fschem') {
         S.f.schemas = t.checked;
       } else if (a === 'ctoggle') {
@@ -1537,7 +1580,7 @@
       } else if (a === 'rimport' && t.files[0]) {
         try {
           const j = await readJson(t.files[0]);
-          S.settings = { disabled: j.disabled || [], allowedPrefixes: j.allowedPrefixes || [], customRules: j.customRules || [] };
+          S.settings = { disabled: j.disabled || [], allowedPrefixes: j.allowedPrefixes || [], customRules: j.customRules || [], showDecisions: !!S.settings.showDecisions, exportAuthors: !!S.settings.exportAuthors };
           await applyAndRender();
         } catch (err) { S.msg = { k: 'err', t: err.message }; render(); }
       }
@@ -1558,7 +1601,7 @@
     store.get(TKEY).then((a) => { if (Array.isArray(a)) { S.tgt.ids = a; S.tgt.rows = null; render(); } });
     store.get(NKEY).then((n) => { if (n && typeof n === 'object') { S.notes = n; render(); } });
     store.get(KEY).then((s) => {
-      if (s && typeof s === 'object') S.settings = { disabled: s.disabled || [], allowedPrefixes: s.allowedPrefixes || [], customRules: s.customRules || [] };
+      if (s && typeof s === 'object') S.settings = { disabled: s.disabled || [], allowedPrefixes: s.allowedPrefixes || [], customRules: s.customRules || [], showDecisions: !!s.showDecisions, exportAuthors: !!s.exportAuthors };
       if (S.snap) run();
       render();
     });
