@@ -1,8 +1,11 @@
 {
-  "version": "0.3.3",
-  "date": "2026-12-10",
+  "version": "0.3.4",
+  "date": "2026-12-14",
   "download": "https://github.com/jack-junior/audit-metadonnees-dhis2/releases/latest",
   "notes": [
-    "Correction : l'écran ne remonte plus en haut quand on modifie une règle (type d'objet, opérateur, ajout d'une condition)"
+    "Détails sous l'identifiant (Constats, Recherche, Dépendances) : création, modification, auteurs, propriétaire et partage public",
+    "Règles personnalisées : nouveaux champs d'âge et de jours depuis la dernière modification",
+    "Exports : dates incluses, noms d'auteurs seulement sur demande",
+    "Outils de décision (Plan, Avant / après, colonne Traitement) masqués par défaut, réactivables dans l'onglet Instantané"
   ]
 }
