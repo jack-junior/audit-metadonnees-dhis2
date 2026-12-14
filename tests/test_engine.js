@@ -170,7 +170,8 @@ assert.strictEqual(d.indicators.added.length, 1); assert.strictEqual(d.indicator
   const m = DHA.metaOf({ created: old, lastUpdated: recent, createdBy: { name: 'Awa', username: 'aw' }, lastUpdatedBy: { username: 'kt' } });
   assert.strictEqual(m.createdBy, 'Awa (aw)'); assert.strictEqual(m.lastUpdatedBy, 'kt');
   assert.ok(m.ageDays >= 799 && m.ageDays <= 801 && m.idleDays === 5);
-  assert.deepStrictEqual(DHA.metaOf({}), { created: '', lastUpdated: '', createdBy: '', lastUpdatedBy: '', ageDays: '', idleDays: '' });
+  assert.deepStrictEqual(DHA.metaOf({}), { created: '', lastUpdated: '', createdBy: '', lastUpdatedBy: '', owner: '', publicAccess: '', ageDays: '', idleDays: '' });
+  assert.strictEqual(DHA.metaOf({ user: { name: 'Awa', username: 'aw' }, publicAccess: 'rw------' }).owner, 'Awa (aw)');
   const snap = { meta: {}, data: Object.assign({}, DHA.EMPTY_DATA || {}, { indicators: [
     { id: 'IND00000001', name: 'ancien', created: old, lastUpdated: old },
     { id: 'IND00000002', name: 'récent', created: recent, lastUpdated: recent },

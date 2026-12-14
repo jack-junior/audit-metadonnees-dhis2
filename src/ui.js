@@ -283,14 +283,17 @@
       const m = metaOfId(id);
       if (!m) return '';
       const line = (lbl, d, dd, by) => d || by ? `<div><span class="muted">${lbl}</span> ${d ? esc(fmtD(d)) + ' <span class="muted">(' + esc(ago(dd)) + ')</span>' : ''}${by ? ' par <b>' + esc(by) + '</b>' : ''}</div>` : '';
-      return `<div class="mtp">${line('Créé le', m.created, m.ageDays, m.createdBy)}${line('Modifié le', m.lastUpdated, m.idleDays, m.lastUpdatedBy)}</div>`;
+      const acc = (c) => (c === 'r' ? 'lecture' : c === 'w' ? 'écriture' : '');
+      const share = (pa) => { if (!/^[rw-]{2}[rw-]{2}/.test(pa || '')) return ''; const md = pa[0] === '-' ? 'aucun accès' : pa[1] === 'w' ? 'lecture et écriture' : 'lecture'; const dd = pa[2] === '-' ? 'aucun accès' : pa[3] === 'w' ? 'lecture et écriture' : 'lecture'; return 'Public : métadonnées ' + md + ', données ' + dd; };
+      const noAuthor = (m.created || m.lastUpdated) && !m.createdBy && !m.lastUpdatedBy;
+      return `<div class="mtp">${line('Créé le', m.created, m.ageDays, m.createdBy)}${line('Modifié le', m.lastUpdated, m.idleDays, m.lastUpdatedBy)}${m.owner ? `<div><span class="muted">Propriétaire</span> <b>${esc(m.owner)}</b></div>` : ''}${share(m.publicAccess) ? `<div class="muted">${esc(share(m.publicAccess))}</div>` : ''}${noAuthor ? '<div class="muted">Auteurs non lus dans cet instantané : relire DHIS2 pour les obtenir.</div>' : ''}</div>`;
     }
     function metaToggle(key, id) {
       if (!metaOfId(id)) return '';
       const o = S.open.has(key);
       return `<div><button class="mt" data-a="mt" data-v="${esc(key)}" data-id="${esc(id)}">${o ? '▾' : '▸'} Détails</button></div>${o ? metaHtml(id) : ''}`;
     }
-    const exMeta = (id) => { const m = metaOfId(id); return m ? { created: fmtD(m.created), updated: fmtD(m.lastUpdated), cby: m.createdBy, uby: m.lastUpdatedBy } : { created: '', updated: '', cby: '', uby: '' }; };
+    const exMeta = (id) => { const m = metaOfId(id); return m ? { created: fmtD(m.created), updated: fmtD(m.lastUpdated), cby: m.createdBy, uby: m.lastUpdatedBy, owner: m.owner } : { created: '', updated: '', cby: '', uby: '', owner: '' }; };
 
     function mergeValueFindings() {
       (S.settings.customRules || []).forEach((r) => {
@@ -745,7 +748,7 @@
       if (!m) return '';
       const au = S.settings.exportAuthors;
       const l = (lbl, d, by) => d || (au && by) ? `<div>${lbl} ${d ? esc(fmtD(d)) : ''}${au && by ? ' par ' + esc(by) : ''}</div>` : '';
-      return `<details class="md"><summary>Détails</summary>${l('Créé le', m.created, m.createdBy)}${l('Modifié le', m.lastUpdated, m.lastUpdatedBy)}</details>`;
+      return `<details class="md"><summary>Détails</summary>${l('Créé le', m.created, m.createdBy)}${l('Modifié le', m.lastUpdated, m.lastUpdatedBy)}${au && m.owner ? `<div>Propriétaire ${esc(m.owner)}</div>` : ''}</details>`;
     }
     function buildFindingsReport(fl, title, opts) {
       opts = opts || {};
@@ -1378,7 +1381,7 @@
           { label: 'Règle', key: 'rule' }, { label: 'Intitulé de la règle', key: 'ruleName' }, { label: 'Gravité', key: 'sev' }, { label: 'Type', key: 'type' }, { label: 'Objet', key: 'name' },
           { label: 'Identifiant', key: 'id' }, { label: 'Constat', key: 'msg' }, { label: 'Indication', key: 'hint' }, ...(S.settings.showDecisions ? [{ label: 'Décision', get: (f) => DEC_LABEL[decOf(f)] || '' }, { label: 'Remarque', get: (f) => (S.notes[nkey(f)] || {}).t || '' }] : []), { label: 'Groupe de doublons', key: 'grpLabel' }, { label: 'Objets dans le groupe', key: 'grpSize' }, { label: 'Dépendants', get: (f) => (f.used === null || f.used === undefined ? '' : f.used) },
           { label: 'Créé le', get: (f) => exMeta(f.id).created }, { label: 'Modifié le', get: (f) => exMeta(f.id).updated },
-        ].concat(S.settings.exportAuthors ? [{ label: 'Créé par', get: (f) => exMeta(f.id).cby }, { label: 'Modifié par', get: (f) => exMeta(f.id).uby }] : []);
+        ].concat(S.settings.exportAuthors ? [{ label: 'Créé par', get: (f) => exMeta(f.id).cby }, { label: 'Modifié par', get: (f) => exMeta(f.id).uby }, { label: 'Propriétaire', get: (f) => exMeta(f.id).owner }] : []);
         download(`constats_dhis2_${stamp()}.csv`, DHA.toCsv(filtered(), cols), 'text/csv;charset=utf-8');
       }
       else if (a === 'stype') { S.srch.type = v; S.srch.page = 0; drawSrch(); }

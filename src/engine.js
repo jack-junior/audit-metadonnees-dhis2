@@ -16,10 +16,10 @@
     'dataDimensionItems[indicator[id],dataElement[id],dataElementOperand[dataElement[id]],programIndicator[id],reportingRate[dataSet[id]]]';
 
   const SPECS = [
-    { key: 'indicators', fields: 'id,name,shortName,decimals,annualized,code,description,numerator,denominator,indicatorType[id,name,factor],indicatorGroups[id,name],created,lastUpdated,createdBy[name,username],lastUpdatedBy[name,username]' },
+    { key: 'indicators', fields: 'id,name,shortName,decimals,annualized,code,description,numerator,denominator,indicatorType[id,name,factor],indicatorGroups[id,name],created,lastUpdated,createdBy[name,username],lastUpdatedBy[name,username],user[name,username],publicAccess' },
     { key: 'indicatorGroups', fields: 'id,name,indicators~size' },
     { key: 'indicatorTypes', fields: 'id,name,factor' },
-    { key: 'dataElements', fields: 'id,name,shortName,code,description,domainType,valueType,aggregationType,zeroIsSignificant,optionSet[id,name],categoryCombo[id,name],dataSetElements[dataSet[id]],dataElementGroups[id,name],created,lastUpdated,createdBy[name,username],lastUpdatedBy[name,username]' },
+    { key: 'dataElements', fields: 'id,name,shortName,code,description,domainType,valueType,aggregationType,zeroIsSignificant,optionSet[id,name],categoryCombo[id,name],dataSetElements[dataSet[id]],dataElementGroups[id,name],created,lastUpdated,createdBy[name,username],lastUpdatedBy[name,username],user[name,username],publicAccess' },
     { key: 'dataElementGroups', fields: 'id,name,dataElements~size', pageSize: 100 },
     { key: 'dataSets', fields: 'id,name,periodType,dataSetElements~size', pageSize: 200 },
     { key: 'visualizations', fields: 'id,name,' + VIZ_ITEMS },
@@ -552,6 +552,7 @@
   DHA.metaOf = (o) => ({
     created: (o && o.created) || '', lastUpdated: (o && o.lastUpdated) || '',
     createdBy: who(o && o.createdBy), lastUpdatedBy: who(o && o.lastUpdatedBy),
+    owner: who(o && o.user), publicAccess: (o && o.publicAccess) || '',
     ageDays: daysSince(o && o.created), idleDays: daysSince(o && o.lastUpdated),
   });
   function calcOf(c, type, o) {
