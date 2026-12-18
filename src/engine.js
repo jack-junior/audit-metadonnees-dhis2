@@ -6,7 +6,7 @@
 (function (g) {
   'use strict';
   const DHA = (g.DHA = g.DHA || {});
-  DHA.VERSION = '0.3.5';
+  DHA.VERSION = '0.3.6';
 
   /* ------------------------------------------------------------------ */
   /* 1. Extraction de l'instantané (GET seulement)                       */
@@ -918,6 +918,30 @@
   };
 
   const splitList = (s) => String(s || '').split(/[\s,;]+/).filter(Boolean);
+  // Étend les plages « 202301:202412 » (mois) ou « 2021:2025 » (années) en listes de périodes.
+  const expandPeriods = (list) => {
+    const out = [];
+    list.forEach((t) => {
+      let m = /^(\d{4})(0[1-9]|1[0-2]):(\d{4})(0[1-9]|1[0-2])$/.exec(t);
+      if (m) {
+        let y = +m[1], mo = +m[2];
+        const ey = +m[3], em = +m[4];
+        if (y * 12 + mo > ey * 12 + em) throw new Error('Plage de périodes inversée : ' + t);
+        if ((ey * 12 + em) - (y * 12 + mo) > 119) throw new Error('Plage trop longue (120 mois au plus) : ' + t);
+        while (y < ey || (y === ey && mo <= em)) { out.push(y + String(mo).padStart(2, '0')); if (++mo > 12) { mo = 1; y++; } }
+        return;
+      }
+      m = /^(\d{4}):(\d{4})$/.exec(t);
+      if (m) {
+        if (+m[1] > +m[2] || +m[2] - +m[1] > 30) throw new Error('Plage d’années invalide : ' + t);
+        for (let y = +m[1]; y <= +m[2]; y++) out.push(String(y));
+        return;
+      }
+      out.push(t);
+    });
+    return out;
+  };
+  DHA.expandPeriods = expandPeriods;
 
   // Évalue une règle de valeurs. api(path) renvoie le JSON (GET uniquement).
   DHA.evalValueRule = async (api, rule, opts) => {
@@ -926,7 +950,7 @@
     const op = rule.op || '<=';
     if (!VAL_OPS[op]) throw new Error('Opérateur inconnu');
     const refs = Array.from(new Set(L.refs.concat(R.refs)));
-    const pe = splitList(rule.periodes || 'LAST_12_MONTHS'), ou = splitList(rule.ou || 'USER_ORGUNIT_CHILDREN');
+    const pe = expandPeriods(splitList(rule.periodes || 'LAST_12_MONTHS')), ou = splitList(rule.ou || 'USER_ORGUNIT_CHILDREN');
     if (!pe.length || !ou.length) throw new Error('Période et unités d’organisation requises');
     const q = 'analytics.json?dimension=dx:' + refs.join(';') + '&dimension=pe:' + pe.join(';') + '&dimension=ou:' + ou.join(';') + '&skipMeta=false&displayProperty=NAME&skipRounding=true';
     const res = await api(q);

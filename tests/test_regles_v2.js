@@ -51,3 +51,6 @@ eq('R33', ['OU2']); eq('R34', ['OU2']); eq('R35', ['OU2', 'OU3']); eq('R36', ['O
 const old = DHA.analyze({ data: { indicators: data.indicators, dataElements: data.dataElements.map((d) => Object.assign({}, d, { valueType: undefined })) } }, {});
 assert.ok(!old.findings.some((f) => ['R18', 'R20', 'R21', 'R23', 'R24', 'R25', 'R30', 'R33', 'R34', 'R35', 'R36'].includes(f.rule)), 'ancien instantané');
 console.log('ok test_regles_v2');
+assert.deepStrictEqual(DHA.expandPeriods(['202311:202402', 'LAST_MONTH', '2024:2025']), ['202311', '202312', '202401', '202402', 'LAST_MONTH', '2024', '2025']);
+assert.throws(() => DHA.expandPeriods(['202401:202301']));
+console.log('ok plages');

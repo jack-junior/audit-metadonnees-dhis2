@@ -1228,14 +1228,14 @@
         <div class="row"><textarea id="rgau" rows="2" placeholder="Côté gauche, ex. #{r9sig4LNsNn}" style="min-width:300px">${esc(f.gauche)}</textarea>
           <select id="rvop">${Object.entries(DHA.VAL_OPS).map(([k, v]) => `<option value="${esc(k)}" ${sel(f.vop, k)}>${esc(k + '  ' + v)}</option>`).join('')}</select>
           <textarea id="rdro" rows="2" placeholder="Côté droit, ex. #{Otwf6t8LriB}" style="min-width:300px">${esc(f.droite)}</textarea></div>
-        <datalist id="dlper">${['LAST_12_MONTHS', 'LAST_MONTH', 'LAST_3_MONTHS', 'THIS_YEAR', 'LAST_YEAR', 'LAST_4_QUARTERS', 'LAST_5_YEARS'].map((x) => `<option value="${x}">`).join('')}</datalist>
+        <datalist id="dlper">${['LAST_12_MONTHS', 'LAST_MONTH', 'LAST_3_MONTHS', 'THIS_YEAR', 'LAST_YEAR', 'LAST_4_QUARTERS', 'LAST_5_YEARS', 'LAST_6_MONTHS', 'LAST_52_WEEKS', 'MONTHS_THIS_YEAR', '202301:202412', '2021:2025'].map((x) => `<option value="${x}">`).join('')}</datalist>
         <div class="row"><label class="small">Périodes <input type="text" id="rper" list="dlper" value="${esc(f.periodes)}" style="min-width:260px"></label>
           <label class="small">Unités d'organisation <select id="rou" data-f="rou">${ouOptions}</select></label>
           ${ouCustom ? `<input type="text" id="rou2" value="${esc(f.ou === '__autre' ? '' : f.ou)}" placeholder="LEVEL-3 ou identifiants séparés par un espace" style="min-width:300px">` : ''}</div>
         <div class="row"><input type="text" id="rm" placeholder="Message affiché (facultatif)" value="${esc(f.message)}" style="min-width:300px"></div>
         <div class="row"><button class="b" data-a="rftest" ${opt.api ? '' : 'disabled'}>Tester la règle</button><button class="b p" data-a="addrule" ${opt.api ? '' : 'disabled'}>Ajouter et évaluer</button></div>
         ${test}
-        <div class="small muted">Écriture : <span class="mono">#{idElement}</span>, <span class="mono">#{idElement.idCombinaison}</span>, <span class="mono">I{idIndicateur}</span>, nombres, + - * / et parenthèses, comme dans DHIS2. Une donnée absente compte pour 0 ; si toutes sont absentes pour l'unité et la période, la ligne est ignorée. Périodes : mots-clés DHIS2 (LAST_12_MONTHS…) ou périodes séparées par des espaces (202401 202402). Unités d'organisation : choisissez dans la liste (les niveaux sont lus dans DHIS2 avec l'instantané) ou saisissez des identifiants. Les valeurs viennent des tables analytiques de DHIS2 : elles peuvent être en retard sur la saisie. Lecture seule.</div>`;
+        <div class="small muted">Écriture : <span class="mono">#{idElement}</span>, <span class="mono">#{idElement.idCombinaison}</span>, <span class="mono">I{idIndicateur}</span>, nombres, + - * / et parenthèses, comme dans DHIS2. Une donnée absente compte pour 0 ; si toutes sont absentes pour l'unité et la période, la ligne est ignorée. Périodes : mots-clés DHIS2 (LAST_12_MONTHS…) ou périodes séparées par des espaces (202401 202402)., ou plage de mois (202301:202412, 120 mois au plus) ou d'années (2021:2025) Unités d'organisation : choisissez dans la liste (les niveaux sont lus dans DHIS2 avec l'instantané) ou saisissez des identifiants. Les valeurs viennent des tables analytiques de DHIS2 : elles peuvent être en retard sur la saisie. Lecture seule.</div>`;
       }
       return `
         <div class="row">
