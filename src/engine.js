@@ -6,7 +6,7 @@
 (function (g) {
   'use strict';
   const DHA = (g.DHA = g.DHA || {});
-  DHA.VERSION = '0.3.4';
+  DHA.VERSION = '0.3.5';
 
   /* ------------------------------------------------------------------ */
   /* 1. Extraction de l'instantané (GET seulement)                       */
@@ -19,9 +19,9 @@
     { key: 'indicators', fields: 'id,name,shortName,decimals,annualized,code,description,numerator,denominator,indicatorType[id,name,factor],indicatorGroups[id,name],created,lastUpdated,createdBy[name,username],lastUpdatedBy[name,username],user[name,username],publicAccess' },
     { key: 'indicatorGroups', fields: 'id,name,indicators~size' },
     { key: 'indicatorTypes', fields: 'id,name,factor' },
-    { key: 'dataElements', fields: 'id,name,shortName,code,description,domainType,valueType,aggregationType,zeroIsSignificant,optionSet[id,name],categoryCombo[id,name],dataSetElements[dataSet[id]],dataElementGroups[id,name],created,lastUpdated,createdBy[name,username],lastUpdatedBy[name,username],user[name,username],publicAccess' },
+    { key: 'dataElements', fields: 'id,name,shortName,code,description,domainType,valueType,aggregationType,zeroIsSignificant,optionSet[id,name],categoryCombo[id,name],dataSetElements[dataSet[id],categoryCombo[id]],dataElementGroups[id,name],created,lastUpdated,createdBy[name,username],lastUpdatedBy[name,username],user[name,username],publicAccess' },
     { key: 'dataElementGroups', fields: 'id,name,dataElements~size', pageSize: 100 },
-    { key: 'dataSets', fields: 'id,name,periodType,dataSetElements~size', pageSize: 200 },
+    { key: 'dataSets', fields: 'id,name,periodType,dataSetElements~size,organisationUnits~size,categoryCombo[id]', pageSize: 200 },
     { key: 'visualizations', fields: 'id,name,' + VIZ_ITEMS },
     { key: 'maps', fields: 'id,name,mapViews[' + VIZ_ITEMS + ']' },
     { key: 'eventVisualizations', fields: 'id,name,' + VIZ_ITEMS },
@@ -31,8 +31,13 @@
     { key: 'organisationUnitLevels', fields: 'id,name,level', pageSize: 100 },
     { key: 'organisationUnitGroups', fields: 'id,name,code,organisationUnits~size', pageSize: 100 },
     { key: 'categories', fields: 'id,name,categoryOptions[id]', pageSize: 100 },
-    { key: 'programs', fields: 'id,name', pageSize: 200 },
-    { key: 'programIndicators', fields: 'id,name', pageSize: 200 },
+    { key: 'programs', fields: 'id,name,programType,organisationUnits~size,categoryCombo[id]', pageSize: 200 },
+    { key: 'programStages', fields: 'id,name,program[id]', pageSize: 200 },
+    { key: 'programIndicators', fields: 'id,name,expression,filter,program[id]', pageSize: 200 },
+    { key: 'trackedEntityAttributes', fields: 'id,name,optionSet[id]', pageSize: 200 },
+    { key: 'categoryCombos', fields: 'id,name,categories[id],categoryOptionCombos~size', pageSize: 100 },
+    { key: 'optionSets', fields: 'id,name', pageSize: 200 },
+    { key: 'organisationUnits', fields: 'id,name,level,closedDate,parent[id],organisationUnitGroups[id],dataSets[id]', pageSize: 200 },
     { key: 'constants', fields: 'id,name', pageSize: 200 },
   ];
   DHA.SPECS = SPECS;
@@ -282,6 +287,37 @@
     return m;
   }
 
+
+  const NON_NUM = new Set(['TEXT', 'LONG_TEXT', 'LETTER', 'PHONE_NUMBER', 'EMAIL', 'URL', 'DATE', 'DATETIME', 'TIME', 'COORDINATE', 'ORGANISATION_UNIT', 'FILE_RESOURCE', 'IMAGE', 'AGE', 'USERNAME', 'TRACKER_ASSOCIATE', 'REFERENCE', 'MULTI_TEXT', 'GEOJSON']);
+  const isClosed = (u) => !!u.closedDate && Date.parse(u.closedDate) <= Date.now();
+  function fosaList(c) {
+    const us = c.D.organisationUnits;
+    if (!us.length) return [];
+    const lvl = Number(c.settings.fosaLevel) || Math.max(...us.map((u) => Number(u.level) || 0));
+    return us.filter((u) => Number(u.level) === lvl);
+  }
+  function strictDup(arr, type, tag) {
+    const out = [];
+    let n = 0;
+    groupBy(arr, (x) => String(x.name || '').trim().replace(/\s+/g, ' ').toLowerCase()).forEach((grp) => {
+      if (grp.length < 2) return;
+      n++;
+      grp.forEach((x) => out.push({ type, id: x.id, name: x.name, grp: tag + n, msg: `Même libellé que : ${names(grp.filter((y) => y !== x), 4)}` }));
+    });
+    return out;
+  }
+  function refOk(sets, r) {
+    const a = r.parts[0];
+    switch (r.k) {
+      case '#': return sets.dataElements.has(a) || sets.programs.has(a);
+      case 'I': case 'N': return sets.indicators.has(a) || sets.programIndicators.has(a);
+      case 'D': case 'R': return sets.dataSets.has(a);
+      case 'C': return sets.constants.has(a);
+      case 'OUG': return sets.organisationUnitGroups.has(a);
+      default: return true;
+    }
+  }
+
   const RULES = [
     {
       id: 'R01', nom: "Indicateurs en doublon (formule identique)", objet: "indicateur", gravite: 'moyenne',
@@ -449,6 +485,184 @@
           .filter((i) => !allowed.includes(prefixOf(i.name).toLowerCase()))
           .map((i) => ({ type: 'indicateur', id: i.id, name: i.name, msg: prefixOf(i.name) ? `Préfixe « ${prefixOf(i.name)} » non autorisé` : 'Pas de préfixe' }));
       },
+    },
+    /* ---- Règles ajoutées le 18 déc. 2026 (pyramide, tracker, orphelins, typologie) ---- */
+    {
+      id: 'R18', nom: "Indicateur de programme : référence à un stage, élément ou attribut introuvable", objet: "indicateur de programme", gravite: 'haute',
+      description: "L'expression ou le filtre cite un stage de programme, un élément de données, un attribut, une constante ou un indicateur de programme absent de l'instance (supprimé). Évaluée seulement si les stages et attributs figurent dans l'instantané.",
+      run(c) {
+        if (!c.D.programStages.length) return [];
+        const stages = new Set(c.D.programStages.map((x) => x.id));
+        const des = c.idx.sets.dataElements;
+        const tea = new Set(c.D.trackedEntityAttributes.map((x) => x.id));
+        const pis = c.idx.sets.programIndicators;
+        const out = [];
+        c.D.programIndicators.forEach((pi) => {
+          const bad = [];
+          [pi.expression, pi.filter].forEach((e) => {
+            const re = /([#ACI])\{([^}]+)\}/g;
+            let m;
+            while ((m = re.exec(e || ''))) {
+              const parts = m[2].split('.');
+              let ok = true;
+              if (m[1] === '#') ok = stages.has(parts[0]) && (!parts[1] || des.has(parts[1]));
+              else if (m[1] === 'A') ok = !tea.size || tea.has(parts[0]);
+              else if (m[1] === 'C') ok = c.idx.sets.constants.has(parts[0]);
+              else if (m[1] === 'I') ok = pis.has(parts[0]);
+              if (!ok) bad.push(`${m[1]}{${m[2]}}`);
+            }
+          });
+          if (bad.length) out.push({ type: 'indicateur de programme', id: pi.id, name: pi.name, msg: `Référence introuvable : ${[...new Set(bad)].slice(0, 4).join(' ')}` });
+        });
+        return out;
+      },
+    },
+    {
+      id: 'R19', nom: "Règle de validation : référence introuvable", objet: "règle de validation", gravite: 'haute',
+      description: "L'expression de gauche ou de droite cite un élément de données, un indicateur, un formulaire ou une constante absent de l'instance.",
+      run(c) {
+        const out = [];
+        c.D.validationRules.forEach((v) => {
+          const bad = [];
+          [v.leftSide && v.leftSide.expression, v.rightSide && v.rightSide.expression].forEach((e) =>
+            refs(e).forEach((r) => { if (!refOk(c.idx.sets, r)) bad.push(`${r.k}{${r.parts.join('.')}}`); })
+          );
+          if (bad.length) out.push({ type: 'règle de validation', id: v.id, name: v.name, msg: `Référence introuvable : ${[...new Set(bad)].slice(0, 4).join(' ')}` });
+        });
+        return out;
+      },
+    },
+    {
+      id: 'R20', nom: "Combinaison de catégories orpheline", objet: "combinaison de catégories", gravite: 'info',
+      description: "Aucun élément de données, formulaire (ni élément de formulaire) ni programme n'utilise la combinaison. La combinaison « default » est ignorée.",
+      run(c) {
+        const used = new Set();
+        c.D.dataElements.forEach((d) => {
+          if (d.categoryCombo) used.add(d.categoryCombo.id);
+          (d.dataSetElements || []).forEach((x) => x && x.categoryCombo && used.add(x.categoryCombo.id));
+        });
+        [...c.D.dataSets, ...c.D.programs].forEach((x) => x.categoryCombo && used.add(x.categoryCombo.id));
+        return c.D.categoryCombos.filter((x) => String(x.name).toLowerCase() !== 'default' && !used.has(x.id)).map((x) => ({ type: 'combinaison de catégories', id: x.id, name: x.name, msg: 'Utilisée nulle part' }));
+      },
+    },
+    {
+      id: 'R21', nom: "Catégorie de désagrégation orpheline", objet: "catégorie", gravite: 'info',
+      description: "La catégorie ne figure dans aucune combinaison de catégories. La catégorie « default » est ignorée.",
+      run(c) {
+        if (!c.D.categoryCombos.length) return [];
+        const used = new Set();
+        c.D.categoryCombos.forEach((cc) => (cc.categories || []).forEach((x) => used.add(x.id)));
+        return c.D.categories.filter((x) => String(x.name).toLowerCase() !== 'default' && !used.has(x.id)).map((x) => ({ type: 'catégorie', id: x.id, name: x.name, msg: 'Dans aucune combinaison' }));
+      },
+    },
+    {
+      id: 'R22', nom: "Groupe d'éléments de données vide", objet: "groupe d'éléments de données", gravite: 'info',
+      description: "Aucun élément de données dans le groupe.",
+      run: (c) => c.D.dataElementGroups.filter((x) => Number(x.dataElements) === 0).map((x) => ({ type: "groupe d'éléments de données", id: x.id, name: x.name, msg: 'Groupe vide' })),
+    },
+    {
+      id: 'R23', nom: "Jeu d'options orphelin", objet: "jeu d'options", gravite: 'info',
+      description: "Aucun élément de données ni attribut n'utilise le jeu d'options. Les variables de règles de programme ne sont pas lues.",
+      run(c) {
+        const used = new Set();
+        [...c.D.dataElements, ...c.D.trackedEntityAttributes].forEach((x) => x.optionSet && used.add(x.optionSet.id));
+        return c.D.optionSets.filter((x) => !used.has(x.id)).map((x) => ({ type: "jeu d'options", id: x.id, name: x.name, msg: 'Utilisé nulle part' }));
+      },
+    },
+    {
+      id: 'R24', nom: "Formulaire de collecte sans unité d'organisation", objet: "formulaire", gravite: 'moyenne',
+      description: "Aucune unité d'organisation n'est assignée au formulaire : il ne peut être saisi nulle part.",
+      run: (c) => c.D.dataSets.filter((x) => x.organisationUnits !== undefined && Number(x.organisationUnits) === 0).map((x) => ({ type: 'formulaire', id: x.id, name: x.name, msg: "Aucune unité d'organisation" })),
+    },
+    {
+      id: 'R25', nom: "Programme assigné à aucune unité d'organisation", objet: "programme", gravite: 'moyenne',
+      description: "Programme Tracker ou Événement sans unité d'organisation : il ne peut être utilisé.",
+      run: (c) => c.D.programs.filter((x) => x.organisationUnits !== undefined && Number(x.organisationUnits) === 0).map((x) => ({ type: 'programme', id: x.id, name: x.name, msg: "Aucune unité d'organisation" })),
+    },
+    {
+      id: 'R26', nom: "Élément de données en doublon strict de libellé", objet: "élément de données", gravite: 'moyenne',
+      description: "Même libellé exact (à la casse et aux espaces près) pour plusieurs éléments de données.",
+      run: (c) => strictDup(c.D.dataElements, 'élément de données', 'E'),
+    },
+    {
+      id: 'R27', nom: "Indicateur en doublon strict de libellé", objet: "indicateur", gravite: 'moyenne',
+      description: "Même libellé exact (à la casse et aux espaces près) pour plusieurs indicateurs, que les formules soient identiques (voir R01) ou non (voir R02).",
+      run: (c) => strictDup(c.D.indicators, 'indicateur', 'L'),
+    },
+    {
+      id: 'R28', nom: "Élément non numérique agrégé en somme ou moyenne", objet: "élément de données", gravite: 'moyenne',
+      description: "Élément de type texte, date ou autre type non numérique dont l'agrégation est SUM ou AVERAGE : l'agrégation n'a pas de sens.",
+      run: (c) => c.D.dataElements.filter((d) => NON_NUM.has(d.valueType) && /^(SUM|AVERAGE)/.test(d.aggregationType || '')).map((d) => ({ type: 'élément de données', id: d.id, name: d.name, msg: `${d.valueType} agrégé en ${d.aggregationType}` })),
+    },
+    {
+      id: 'R29', nom: "Formule mathématique sur un élément non numérique", objet: "indicateur", gravite: 'haute',
+      description: "Le numérateur ou le dénominateur utilise un élément de données de type texte, date ou autre type non numérique.",
+      run(c) {
+        const bad = new Map(c.D.dataElements.filter((d) => NON_NUM.has(d.valueType)).map((d) => [d.id, d]));
+        if (!bad.size) return [];
+        const out = [];
+        c.D.indicators.forEach((i) => {
+          const hit = new Set();
+          [i.numerator, i.denominator].forEach((e) => refs(e).forEach((r) => { if (r.k === '#' && bad.has(r.parts[0])) hit.add(bad.get(r.parts[0])); }));
+          if (hit.size) out.push({ type: 'indicateur', id: i.id, name: i.name, msg: `Utilise : ${names([...hit], 3)}` });
+        });
+        return out;
+      },
+    },
+    {
+      id: 'R30', nom: "Combinaison de catégories hypertrophiée", objet: "combinaison de catégories", gravite: 'moyenne',
+      description: "Plus de 50 combinaisons d'options (COC) : saisie lourde et analyses lentes.",
+      run: (c) => c.D.categoryCombos.filter((x) => Number(x.categoryOptionCombos) > 50).map((x) => ({ type: 'combinaison de catégories', id: x.id, name: x.name, msg: `${x.categoryOptionCombos} combinaisons d'options` })),
+    },
+    {
+      id: 'R31', nom: "Double multiplication par 100", objet: "indicateur", gravite: 'haute',
+      description: "Le type d'indicateur applique déjà le facteur 100 (pourcentage) et la formule contient aussi « * 100 ».",
+      run: (c) =>
+        c.D.indicators
+          .filter((i) => i.indicatorType && Number(i.indicatorType.factor) === 100 && [i.numerator, i.denominator].some((e) => /\*\s*100(?![\d.])|(?<![\d.])100\s*\*/.test(String(e || ''))))
+          .map((i) => ({ type: 'indicateur', id: i.id, name: i.name, msg: `Type « ${i.indicatorType.name} » (facteur 100) et « * 100 » dans la formule` })),
+    },
+    {
+      id: 'R32', nom: "Élément collecté dans des formulaires de périodicités contradictoires", objet: "élément de données", gravite: 'moyenne',
+      description: "L'élément appartient à des formulaires de périodicités différentes (par exemple mensuel et trimestriel).",
+      run(c) {
+        const pt = new Map(c.D.dataSets.map((d) => [d.id, d.periodType]));
+        const out = [];
+        c.D.dataElements.forEach((d) => {
+          const per = [...new Set((d.dataSetElements || []).map((x) => x && x.dataSet && pt.get(x.dataSet.id)).filter(Boolean))];
+          if (per.length > 1) out.push({ type: 'élément de données', id: d.id, name: d.name, msg: `Périodicités : ${per.join(', ')}` });
+        });
+        return out;
+      },
+    },
+    {
+      id: 'R33', nom: "Formation sanitaire absente de tout groupe d'unités", objet: "unité d'organisation", gravite: 'moyenne',
+      description: "Unité du niveau des formations sanitaires (dernier niveau de la pyramide, ou réglage fosaLevel) qui n'appartient à aucun groupe d'unités.",
+      run: (c) => fosaList(c).filter((u) => !(u.organisationUnitGroups || []).length).map((u) => ({ type: "unité d'organisation", id: u.id, name: u.name, msg: 'Aucun groupe' })),
+    },
+    {
+      id: 'R34', nom: "Formation sanitaire active sans formulaire assigné", objet: "unité d'organisation", gravite: 'moyenne',
+      description: "Formation sanitaire non fermée sans aucun formulaire de collecte assigné.",
+      run: (c) => fosaList(c).filter((u) => !isClosed(u) && !(u.dataSets || []).length).map((u) => ({ type: "unité d'organisation", id: u.id, name: u.name, msg: 'Aucun formulaire assigné' })),
+    },
+    {
+      id: 'R35', nom: "Doublon de formation sanitaire (même nom, même parent)", objet: "unité d'organisation", gravite: 'haute',
+      description: "Plusieurs formations sanitaires de même nom (à la casse, aux accents et aux espaces près) sous le même parent.",
+      run(c) {
+        const out = [];
+        let n = 0;
+        groupBy(fosaList(c).filter((u) => u.parent), (u) => u.parent.id + '|' + stripAcc(String(u.name || '').toLowerCase()).replace(/\s+/g, ' ').trim()).forEach((grp) => {
+          if (grp.length < 2) return;
+          n++;
+          grp.forEach((u) => out.push({ type: "unité d'organisation", id: u.id, name: u.name, grp: 'F' + n, msg: `Même nom et même parent que ${grp.length - 1} autre(s) unité(s)` }));
+        });
+        return out;
+      },
+    },
+    {
+      id: 'R36', nom: "Formation sanitaire fermée toujours assignée à un formulaire", objet: "unité d'organisation", gravite: 'moyenne',
+      description: "Unité dont la date de fermeture est passée mais qui reste assignée à un ou plusieurs formulaires : elle continue d'être attendue dans la complétude. L'état « actif » du formulaire n'est pas lu.",
+      run: (c) => fosaList(c).filter((u) => isClosed(u) && (u.dataSets || []).length).map((u) => ({ type: "unité d'organisation", id: u.id, name: u.name, msg: `Fermée le ${String(u.closedDate).slice(0, 10)}, ${u.dataSets.length} formulaire(s)` })),
     },
   ];
   DHA.RULES = RULES;
