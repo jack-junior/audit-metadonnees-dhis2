@@ -20,7 +20,7 @@ Une bannière apparaît dans l'outil lorsqu'une nouvelle version est publiée.
 ## Onglets
 
 - **Instantané** : lecture de la configuration (quelques minutes), enregistrement et chargement d'un fichier JSON.
-- **Règles** : 17 contrôles de cohérence (doublons, références introuvables, objets non utilisés, nommage), activables séparément, préfixes autorisés, ajout de règles personnalisées, export et import.
+- **Règles** : 36 contrôles de cohérence (doublons, références introuvables, objets orphelins, cohérence des types, pyramide sanitaire, nommage), activables séparément, préfixes autorisés, ajout de règles personnalisées, export et import.
 - **Constats** : résultats par règle, par gravité, par type d'objet, par décision, recherche, export CSV. Chaque constat peut recevoir une décision (garder, remplacer, supprimer, renommer, corriger à la main, ignorer) et une remarque.
 - **Dépendances** : liste d'indicateurs ou d'éléments de données (filtres, tri, recherche, liste repliable) et schéma des dépendances : amont, sélection, aval, tableaux de bord. Les objets du schéma sont cliquables ; export en SVG.
 - Le rapport HTML des constats inclut les schémas. La case « Schémas » permet d'obtenir un fichier plus léger, sans schémas (les listes de dépendants restent incluses).

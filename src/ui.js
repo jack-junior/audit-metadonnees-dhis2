@@ -171,6 +171,7 @@
     indicators: 'Indicateurs', indicatorGroups: "Groupes d'indicateurs", indicatorTypes: "Types d'indicateurs", dataElements: 'Éléments de données', dataElementGroups: "Groupes d'éléments de données", dataSets: 'Formulaires',
     visualizations: 'Visualisations', maps: 'Cartes', eventVisualizations: "Visualisations d'événements", dashboards: 'Tableaux de bord', validationRules: 'Règles de validation', organisationUnitLevels: "Niveaux d'unités d'organisation",
     predictors: 'Prédicteurs', organisationUnitGroups: "Groupes d'unités d'organisation", categories: 'Catégories', programs: 'Programmes', programIndicators: 'Indicateurs de programme', constants: 'Constantes',
+    programStages: 'Stages de programme', trackedEntityAttributes: 'Attributs', categoryCombos: 'Combinaisons de catégories', optionSets: "Jeux d'options", organisationUnits: "Unités d'organisation",
   };
 
   /* ------------------------- schéma de dépendances ------------------------- */
@@ -914,7 +915,7 @@
     }
 
     /* ----- recherche globale par nom ----- */
-    const SRCH_TYPES = [['indicators', 'Indicateurs'], ['indicatorGroups', "Groupes d'indicateurs"], ['dataElements', 'Éléments de données'], ['dataElementGroups', "Groupes d'éléments"], ['dataSets', 'Formulaires'], ['dashboards', 'Tableaux de bord'], ['visualizations', 'Visualisations'], ['maps', 'Cartes'], ['eventVisualizations', "Visualisations d'événements"], ['categories', 'Catégories'], ['organisationUnitGroups', "Groupes d'unités d'organisation"], ['validationRules', 'Règles de validation'], ['predictors', 'Prédicteurs'], ['programs', 'Programmes'], ['programIndicators', 'Indicateurs de programme'], ['constants', 'Constantes']];
+    const SRCH_TYPES = [['indicators', 'Indicateurs'], ['indicatorGroups', "Groupes d'indicateurs"], ['dataElements', 'Éléments de données'], ['dataElementGroups', "Groupes d'éléments"], ['dataSets', 'Formulaires'], ['dashboards', 'Tableaux de bord'], ['visualizations', 'Visualisations'], ['maps', 'Cartes'], ['eventVisualizations', "Visualisations d'événements"], ['categories', 'Catégories'], ['organisationUnitGroups', "Groupes d'unités d'organisation"], ['validationRules', 'Règles de validation'], ['predictors', 'Prédicteurs'], ['programs', 'Programmes'], ['programIndicators', 'Indicateurs de programme'], ['constants', 'Constantes'], ['categoryCombos', 'Combinaisons de catégories'], ['optionSets', "Jeux d'options"], ['programStages', 'Stages de programme'], ['trackedEntityAttributes', 'Attributs'], ['organisationUnits', "Unités d'organisation"]];
     const fold = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
     function srchAll() {
       if (S.srchCache && S.srchCache.snap === S.snap) return S.srchCache.rows;
