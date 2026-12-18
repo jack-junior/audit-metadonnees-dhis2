@@ -1,9 +1,9 @@
 {
-  "version": "0.3.5",
+  "version": "0.3.6",
   "date": "2026-12-18",
   "download": "https://github.com/jack-junior/audit-metadonnees-dhis2/releases/latest",
   "notes": [
-    "19 nouvelles règles (R18 à R36) : références cassées (indicateurs de programme, règles de validation), objets orphelins, cohérence des types et périodicités, pyramide sanitaire",
-    "L'extension lit maintenant les unités d'organisation, combinaisons de catégories, jeux d'options, stages et attributs : relire DHIS2 après la mise à jour"
+    "Règles de valeurs : saisie de périodes par plage (202301:202412 pour des mois, 2021:2025 pour des années) et nouvelles suggestions de périodes",
+    "Rappel 0.3.5 : 19 nouvelles règles (R18 à R36), relire DHIS2 après la mise à jour"
   ]
 }
