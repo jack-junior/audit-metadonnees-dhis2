@@ -26,6 +26,7 @@ Une bannière apparaît dans l'outil lorsqu'une nouvelle version est publiée.
 - Le rapport HTML des constats inclut les schémas. La case « Schémas » permet d'obtenir un fichier plus léger, sans schémas (les listes de dépendants restent incluses).
 - **Recherche** : recherche par nom, code ou identifiant dans toutes les collections de l'instantané (indicateurs, groupes, éléments de données, formulaires, tableaux de bord, visualisations, catégories, etc.), avec filtre par type et export CSV.
 - **Liste ciblée** : à partir d'un fichier CSV (export DHIS2 avec colonne « id », ou tableau avec colonne « ID indicateur ») ou d'identifiants collés, affiche pour chaque indicateur ses groupes d'indicateurs, ses dépendants directs et indirects et les tableaux de bord concernés. Export CSV de la synthèse et du détail.
+- **Fiabilité** (v0.4.0) : à partir d'une liste d'éléments de données (CSV ou identifiants collés), indique pour chacun s'il est signalé par une règle de l'audit, une règle de validation DHIS2 ou une règle du dictionnaire, évalue ces règles sur les données agrégées (lecture seule) et produit un rapport HTML et un CSV.
 - **Plan** : construit à partir des décisions saisies dans Constats. Simule les fusions de doublons et les suppressions sur une copie de l'instantané (objets modifiés, actions bloquées, constats résolus ou nouveaux) et produit la liste des étapes à réaliser dans DHIS2 (CSV), avec les remarques. Décisions exportables et importables.
 - **Comparer** : différences entre deux instantanés (avant et après un nettoyage), export CSV.
 

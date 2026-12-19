@@ -1,9 +1,9 @@
 {
-  "version": "0.3.6",
-  "date": "2026-12-18",
+  "version": "0.4.0",
+  "date": "2026-12-19",
   "download": "https://github.com/jack-junior/audit-metadonnees-dhis2/releases/latest",
   "notes": [
-    "Règles de valeurs : saisie de périodes par plage (202301:202412 pour des mois, 2021:2025 pour des années) et nouvelles suggestions de périodes",
-    "Rappel 0.3.5 : 19 nouvelles règles (R18 à R36), relire DHIS2 après la mise à jour"
+    "Nouvel onglet Fiabilité : à partir d'une liste d'éléments de données, verdict par élément (règles de l'audit, règles de validation DHIS2, règles du dictionnaire), évaluation sur les données en lecture seule, rapport HTML et CSV",
+    "Relire DHIS2 après la mise à jour : l'onglet utilise les règles de validation de l'instantané"
   ]
 }

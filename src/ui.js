@@ -121,11 +121,12 @@
   const SEV_LABEL = { haute: 'haute', moyenne: 'moyenne', info: 'info' };
   const PAGE = 100;
   const DPAGE = 80;
-  const TABS = [['snap', 'Instantané'], ['rules', 'Règles'], ['find', 'Constats'], ['srch', 'Recherche'], ['dep', 'Dépendances'], ['cmp', 'Comparer'], ['tgt', 'Liste ciblée'], ['plan', 'Plan'], ['diff', 'Avant / après'], ['help', 'Aide']];
+  const TABS = [['snap', 'Instantané'], ['rules', 'Règles'], ['find', 'Constats'], ['srch', 'Recherche'], ['dep', 'Dépendances'], ['cmp', 'Comparer'], ['tgt', 'Liste ciblée'], ['fia', 'Fiabilité'], ['plan', 'Plan'], ['diff', 'Avant / après'], ['help', 'Aide']];
   const DECISION_TABS = new Set(['plan', 'diff']);
   const KEY = 'dha_settings_v1';
   const NKEY = 'dha_notes_v1';
   const TKEY = 'dha_target_v1';
+  const FKEY = 'dha_fiab_v1';
   const DECS = [['garder', 'Garder (doublon de référence)'], ['remplacer', 'Remplacer par celui à garder'], ['supprimer', 'Supprimer'], ['renommer', 'Renommer'], ['manuel', 'Corriger à la main'], ['ignorer', 'Ignorer (accepté tel quel)']];
   const DEC_LABEL = Object.fromEntries(DECS);
 
@@ -263,7 +264,7 @@
       tab: 'snap', snap: null, idx: null, findings: [], stats: [], settings: { disabled: [], allowedPrefixes: [], customRules: [] },
       f: { schemas: true, sev: '', rule: '', type: '', dec: '', q: '', page: 0, side: false, hideZero: true },
       dep: { kind: 'indicators', q: '', grp: '', use: '', sort: 'nom', page: 0, sel: null, hist: [], collapsed: false, sub: 'schema', exp: {} },
-      tgt: { ids: [], rows: null, use: '', q: '', msg: null }, notes: {}, plan: { sim: null, note: null }, diffNote: null,
+      tgt: { ids: [], rows: null, use: '', q: '', msg: null }, fia: { ids: [], res: null, viol: null, v: '', q: '', msg: null, busy: false, pe: 'LAST_12_MONTHS', ou: 'USER_ORGUNIT_CHILDREN', prog: '' }, notes: {}, plan: { sim: null, note: null }, diffNote: null,
       srch: { q: '', type: '', page: 0 }, cmp: { a: '', b: '', res: null, err: null },
       prev: null, diff: null, dtype: 'indicators', busy: false, prog: '', msg: null,
     };
@@ -321,7 +322,7 @@
       S.idx = r.idx;
       mergeValueFindings();
       S.f = { sev: '', rule: '', type: '', dec: '', q: '', page: 0, side: S.f.side, hideZero: S.f.hideZero };
-      S.dep.sel = null; S.dep.hist = []; S.dep.exp = {}; S.plan.sim = null; S.diffNote = null; S.tgt.rows = null;
+      S.dep.sel = null; S.dep.hist = []; S.dep.exp = {}; S.plan.sim = null; S.diffNote = null; S.tgt.rows = null; S.fia.res = null; S.fia.viol = null;
       S.diff = S.prev ? DHA.diff(S.prev, S.snap) : null;
     }
 
@@ -374,7 +375,7 @@
       else if (S.tab === 'rules') body = vRules();
       else if (S.tab === 'help') body = vHelp();
       else if (!S.snap) body = vNoSnap();
-      else body = S.tab === 'find' ? vFind() : S.tab === 'plan' ? vPlan() : S.tab === 'tgt' ? vTgt() : S.tab === 'srch' ? vSrch() : S.tab === 'cmp' ? vCmp() : S.tab === 'dep' ? vDep() : vDiff();
+      else body = S.tab === 'find' ? vFind() : S.tab === 'plan' ? vPlan() : S.tab === 'tgt' ? vTgt() : S.tab === 'fia' ? vFia() : S.tab === 'srch' ? vSrch() : S.tab === 'cmp' ? vCmp() : S.tab === 'dep' ? vDep() : vDiff();
       box.innerHTML = `
         <div class="hd">
           ${DHA.logo(26)}
@@ -390,6 +391,7 @@
       if (S.snap && S.tab === 'find') { drawFindSide(); drawFindings(); }
       if (S.snap && S.tab === 'dep') { drawDepRows(); drawDepMain(); }
       if (S.snap && S.tab === 'tgt') drawTgt();
+      if (S.snap && S.tab === 'fia') drawFia();
       if (S.snap && S.tab === 'srch') drawSrch();
       if (S.snap && S.tab === 'cmp') drawCmp();
     }
@@ -885,6 +887,74 @@
         </div>
         <div id="tres"></div>
         <details class="card" style="margin-top:12px"><summary>Remplacer la liste</summary>${loader}</details>`;
+    }
+
+
+    /* ----- fiabilité d'une liste d'éléments de données ----- */
+
+    const FVC = { nonfiable: '#cf222e', averifier: '#bf8700', incomplet: '#57606a', aucun: '#1a7f37', introuvable: '#8250df' };
+    function fiaResult() {
+      if (!S.fia.res) S.fia.res = DHA.fiab.run(S.snap, S.fia.ids, S.findings, S.fia.viol);
+      return S.fia.res;
+    }
+    function fiaFiltered() {
+      const q = S.fia.q.trim().toLowerCase();
+      return fiaResult().rows.filter((r) => (!S.fia.v || r.verdict === S.fia.v) && (!q || (r.name + ' ' + r.id).toLowerCase().includes(q)));
+    }
+    async function setFia(text, label) {
+      const ids = DHA.extractIds(text);
+      if (!ids.length) { S.fia.msg = { k: 'err', t: "Aucun identifiant DHIS2 reconnu. Le fichier doit avoir une colonne « id » ou « identifiant », ou être une liste d'identifiants." }; render(); return; }
+      S.fia.ids = ids; S.fia.res = null; S.fia.viol = null; S.fia.v = ''; S.fia.q = '';
+      S.fia.msg = { k: 'ok', t: `${ids.length} identifiant(s) lus${label ? ' dans ' + label : ''}.` };
+      await store.set(FKEY, ids);
+      render();
+    }
+    function vFia() {
+      const has = S.fia.ids.length > 0;
+      const msg = S.fia.msg ? `<div class="${S.fia.msg.k}">${esc(S.fia.msg.t)}</div>` : '';
+      const loader = `
+        <div class="card"><h2>${has ? 'Remplacer la liste' : "Charger une liste d'éléments de données"}</h2>
+          <p class="muted" style="margin-top:0">Pour chaque élément : est-il signalé par une règle de l'audit, une règle de validation DHIS2 ou une règle du dictionnaire, et que faut-il corriger ? Fichier CSV (colonne « id » ou « identifiant ») ou identifiants collés.</p>
+          <div class="row"><label class="b">Choisir un fichier<input type="file" accept=".csv,.txt,.tsv,text/csv,text/plain" data-a="fiafile"></label></div>
+          <div class="row"><textarea id="fiapaste" rows="3" placeholder="Identifiants séparés par des espaces, virgules ou retours à la ligne" style="width:100%"></textarea></div>
+          <div class="row"><button class="b p" data-a="fiapastego">Analyser les identifiants collés</button></div>
+        </div>`;
+      if (!has) return msg + loader;
+      return `${msg}
+        <div class="row">
+          <button class="b p" data-a="fiarpt">Rapport (HTML)</button>
+          <button class="b" data-a="fiacsv">Tableau (CSV)</button>
+          <span class="grow"></span>
+          <button class="b" data-a="fiaclear">Effacer la liste</button>
+        </div>
+        <div class="card"><h2>Évaluer sur les données (facultatif)</h2>
+          <p class="muted" style="margin-top:0">Compare des données agrégées (lecture seule, analytics) pour détecter les violations des règles croisées. Choisir une unité d'organisation au niveau formation pour des résultats utiles. Une valeur absente est comptée comme zéro. Ce n'est pas le moteur de validation de DHIS2.</p>
+          <div class="row"><label class="small">Périodes <input type="text" data-f="fiape" value="${esc(S.fia.pe)}" style="width:260px"></label>
+          <label class="small">Unités d'organisation <input type="text" data-f="fiaou" value="${esc(S.fia.ou)}" style="width:260px"></label>
+          <button class="b" data-a="fiaeval" ${S.fia.busy ? 'disabled' : ''}>${S.fia.busy ? 'Évaluation…' : 'Évaluer'}</button></div>
+          <div class="small muted">${esc(S.fia.prog || (S.fia.viol ? 'Évaluation faite.' : 'Non évalué : les règles croisées resteront « contrôles incomplets ».'))}</div>
+        </div>
+        <div id="fiakpi"></div>
+        <div class="row">
+          <select data-f="fiav"><option value="">Tous les verdicts</option>${Object.keys(DHA.fiab.VERDICT).map((k) => `<option value="${k}" ${S.fia.v === k ? 'selected' : ''}>${esc(DHA.fiab.VERDICT[k])}</option>`).join('')}</select>
+          <input type="search" data-f="fiaq" placeholder="Rechercher un nom ou un identifiant" value="${esc(S.fia.q)}" class="grow" style="min-width:240px">
+        </div>
+        <div id="fiares"></div>
+        <details class="card" style="margin-top:12px"><summary>Remplacer la liste</summary>${loader}</details>`;
+    }
+    function drawFia() {
+      const el = $('#fiares');
+      if (!el) return;
+      const res = fiaResult();
+      const kp = (n, l, c) => `<div class="kpi"><b style="color:${c || 'inherit'}">${n.toLocaleString('fr-FR')}</b><span>${l}</span></div>`;
+      $('#fiakpi').innerHTML = `<div class="grid" style="margin-bottom:12px">${['nonfiable', 'averifier', 'incomplet', 'aucun', 'introuvable'].map((v) => kp(res.rows.filter((r) => r.verdict === v).length, DHA.fiab.VERDICT[v], FVC[v])).join('')}${kp(res.aCreer.length, 'règles proposées pour DHIS2')}</div>`;
+      const rows = fiaFiltered();
+      el.innerHTML = `<div class="small muted" style="margin:4px 0">${rows.length.toLocaleString('fr-FR')} élément(s) affiché(s)</div>
+        <table><thead><tr><th>Élément</th><th>Verdict</th><th>Ce qui le signale</th><th>Action proposée</th></tr></thead><tbody>
+        ${rows.map((r) => `<tr><td>${esc(r.name || '(introuvable)')}<div class="mono">${esc(r.id)}</div></td><td><span class="badge" style="background:${FVC[r.verdict]};color:#fff">${esc(DHA.fiab.VERDICT[r.verdict])}</span></td>
+          <td class="small"><ul class="l">${r.constats.map((c) => `<li>${esc(c.nom)} <span class="muted">${esc(c.sev)}</span></li>`).join('')}${r.regles.concat(r.dhisRegles).map((x) => `<li>${esc(x.nom)} <span class="muted">${x.dhis ? '· règle DHIS2' : ''}${x.violations ? ' · ' + x.violations.n + ' violation(s)' : ''}${x.erreur ? ' · erreur : ' + esc(x.erreur) : ''}</span></li>`).join('')}${r.manuelles.map((m) => `<li class="muted">Manuel : ${esc(m)}</li>`).join('')}</ul></td>
+          <td class="small"><ul class="l">${r.actions.filter((a) => a.t !== 'donnees').map((a) => `<li>${esc(a.txt)}</li>`).join('')}</ul></td></tr>`).join('')}
+        </tbody></table>`;
     }
 
     function drawTgt() {
@@ -1470,6 +1540,18 @@
       }
       else if (a === 'rexport') download('regles_audit_dhis2.json', JSON.stringify({ disabled: S.settings.disabled, allowedPrefixes: S.settings.allowedPrefixes, customRules: S.settings.customRules }, null, 2), 'application/json');
       else if (a === 'tgtpastego') await setTargets($('#tgtpaste').value, '');
+      else if (a === 'fiapastego') await setFia($('#fiapaste').value, '');
+      else if (a === 'fiaclear') { S.fia.ids = []; S.fia.res = null; S.fia.viol = null; await store.set(FKEY, []); render(); }
+      else if (a === 'fiarpt') { const m = (S.snap && S.snap.meta) || {}; download(`fiabilite_elements_${stamp()}.html`, DHA.fiab.toHtml(fiaResult(), { instance: m.source || '', date: m.takenAt ? new Date(m.takenAt).toLocaleString('fr-FR') : '', evalue: S.fia.viol ? { periodes: S.fia.pe, ou: S.fia.ou } : null }), 'text/html;charset=utf-8'); }
+      else if (a === 'fiacsv') download(`fiabilite_elements_${stamp()}.csv`, DHA.fiab.toCsv({ rows: fiaFiltered() }), 'text/csv;charset=utf-8');
+      else if (a === 'fiaeval') {
+        S.fia.busy = true; S.fia.prog = 'Démarrage'; render();
+        try {
+          S.fia.viol = await DHA.fiab.evalues(opt.api, S.fia.ids, S.fia.pe, S.fia.ou, (k, n, nom) => { S.fia.prog = `Règle ${k + 1} sur ${n} : ${nom}`; }, S.snap);
+          S.fia.prog = 'Évaluation faite.'; S.fia.res = null;
+        } catch (err) { S.fia.prog = 'Évaluation interrompue : ' + (err && err.message ? err.message : err); }
+        S.fia.busy = false; render();
+      }
       else if (a === 'tgtclear') { S.tgt.ids = []; S.tgt.rows = null; S.tgt.msg = null; await saveTgt(); render(); }
       else if (a === 'tgtgo') { S.tab = 'dep'; S.dep.sub = 'schema'; render(); selectDep(v, false); }
       else if (a === 'frpt') {
@@ -1536,6 +1618,14 @@
       if (f === 'sevsel') { S.f.sev = t.value; S.f.page = 0; if (S.f.rule && t.value && (S.stats.find((s) => s.id === S.f.rule) || {}).gravite !== t.value) S.f.rule = ''; render(); return; }
       if (f === 'rulesel') { S.f.rule = t.value; S.f.page = 0; drawFindSide(); drawFindings(); return; }
       if (f === 'tgtuse') { S.tgt.use = t.value; drawTgt(); return; }
+      if (f === 'fiav') { S.fia.v = t.value; drawFia(); return; }
+      if (a === 'fiafile' && t.files[0]) {
+        const fr = new FileReader();
+        fr.onload = () => setFia(String(fr.result), t.files[0].name);
+        fr.onerror = () => { S.fia.msg = { k: 'err', t: 'Lecture du fichier impossible.' }; render(); };
+        fr.readAsText(t.files[0]);
+        return;
+      }
       if (a === 'tgtfile' && t.files[0]) {
         const fr = new FileReader();
         fr.onload = () => setTargets(String(fr.result), t.files[0].name);
@@ -1594,6 +1684,9 @@
       const f = e.target.dataset && e.target.dataset.f;
       if (f === 'q') { S.f.q = e.target.value; S.f.page = 0; drawFindings(); }
       else if (f === 'tgtq') { S.tgt.q = e.target.value; drawTgt(); }
+      else if (f === 'fiaq') { S.fia.q = e.target.value; drawFia(); }
+      else if (f === 'fiape') S.fia.pe = e.target.value;
+      else if (f === 'fiaou') S.fia.ou = e.target.value;
       else if (f === 'sq') { S.srch.q = e.target.value; S.srch.page = 0; drawSrch(); }
       else if (f === 'cmpa') { S.cmp.a = e.target.value; cmpSuggest('A'); }
       else if (f === 'cmpb') { S.cmp.b = e.target.value; cmpSuggest('B'); }
@@ -1602,6 +1695,7 @@
 
     /* ------------------------- démarrage ------------------------- */
 
+    store.get(FKEY).then((a) => { if (Array.isArray(a) && a.length) { S.fia.ids = a; S.fia.res = null; render(); } });
     store.get(TKEY).then((a) => { if (Array.isArray(a)) { S.tgt.ids = a; S.tgt.rows = null; render(); } });
     store.get(NKEY).then((n) => { if (n && typeof n === 'object') { S.notes = n; render(); } });
     store.get(KEY).then((s) => {
