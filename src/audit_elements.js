@@ -294,9 +294,12 @@
       try {
         const racine = [...ctx.ou.values()].find((o) => o.level === 1);
         if (racine) {
-          const an = +cfg.fin.slice(0, 4);
-          const r = await api('dataValueSets.json?dataElement=' + tous.slice(0, 10).join('&dataElement=') + '&orgUnit=' + racine.id + '&children=true&startDate=' + (an - 3) + '-01-01&endDate=' + an + '-12-31&limit=5');
-          diag.push('Valeurs saisies (hors analytics, 10 premiers éléments) : ' + ((r.dataValues || []).length ? 'oui, par exemple en ' + [...new Set((r.dataValues || []).map((x) => x.period))].join(', ') : 'aucune') + '.');
+          const an = +cfg.fin.slice(0, 4), avec = [];
+          for (let y = an - 6; y <= an; y++) {
+            const r = await api('dataValueSets.json?dataElement=' + tous.slice(0, 10).join('&dataElement=') + '&orgUnit=' + racine.id + '&children=true&startDate=' + y + '-01-01&endDate=' + y + '-12-31&limit=1');
+            if ((r.dataValues || []).length) avec.push(y);
+          }
+          diag.push('Valeurs saisies (hors analytics, 10 premiers éléments) pour les années : ' + (avec.length ? avec.join(', ') : 'aucune') + '.');
         }
       } catch (e) { diag.push('Lecture des valeurs saisies impossible : ' + (e && e.message || e)); }
     }
