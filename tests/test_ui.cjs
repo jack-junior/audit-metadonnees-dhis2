@@ -83,7 +83,7 @@ const snap = { meta: { tool: 'x', toolVersion: '0.1.0', takenAt: new Date().toIS
   assert.ok(downloads.length > nDl, 'rapport HTML déclenché');
   // ordre des onglets
   const tabs = [...box.querySelectorAll('.tab')].map((x) => x.textContent.replace(/\s*\(.*/, ''));
-  assert.deepStrictEqual(tabs, ['Instantané', 'Règles', 'Constats', 'Recherche', 'Dépendances', 'Comparer', 'Liste ciblée', 'Aide'], 'outils de décision masqués par défaut');
+  assert.deepStrictEqual(tabs, ['Instantané', 'Règles', 'Constats', 'Recherche', 'Dépendances', 'Comparer', 'Liste ciblée', 'Fiabilité', 'Aide'], 'outils de décision masqués par défaut');
   assert.ok(!box.querySelector('select[data-f="dec1"]') && !box.querySelector('[data-a="propose"]') && !box.querySelector('select[data-f="dec"]'), 'colonne Traitement masquée');
   // dates et auteurs : accordéon sous l'identifiant (données fictives ajoutées à l'objet en mémoire)
   {
@@ -117,7 +117,7 @@ const snap = { meta: { tool: 'x', toolVersion: '0.1.0', takenAt: new Date().toIS
   // activer les outils de décision depuis Instantané
   ctl.go('snap');
   { const cb = box.querySelector('input[data-a="pref"][data-v="showDecisions"]'); cb.checked = true; cb.dispatchEvent(new w.Event('change', { bubbles: true })); await new Promise((r) => setTimeout(r, 30)); }
-  assert.deepStrictEqual([...box.querySelectorAll('.tab')].map((x) => x.textContent.replace(/\s*\(.*/, '')), ['Instantané', 'Règles', 'Constats', 'Recherche', 'Dépendances', 'Comparer', 'Liste ciblée', 'Plan', 'Avant / après', 'Aide'], 'onglets de décision affichés sur demande');
+  assert.deepStrictEqual([...box.querySelectorAll('.tab')].map((x) => x.textContent.replace(/\s*\(.*/, '')), ['Instantané', 'Règles', 'Constats', 'Recherche', 'Dépendances', 'Comparer', 'Liste ciblée', 'Fiabilité', 'Plan', 'Avant / après', 'Aide'], 'onglets de décision affichés sur demande');
   ctl.go('find');
   assert.ok(!/UNIS|interne/i.test(box.textContent), 'aucune mention superflue');
   // recherche globale
