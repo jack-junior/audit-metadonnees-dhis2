@@ -96,3 +96,11 @@ const api = async (path) => {
   assert.strictEqual(ev.X11.compared, 12);   // 12 mois comparés, quel que soit le découpage
   console.log('tests audit_donnees : ok');
 })().catch((x) => { console.error(x); process.exit(1); });
+// lot refusé (409) : l'élément fautif est isolé, les autres sont lus
+(async () => {
+  const apiB = async (path) => { if (path.includes('Eabcdef0003') || path.includes('E00000003')) throw new Error('HTTP 409 : skip total'); return api(path); };
+  const rb = await A.audite(apiB, snap, ['E00000001', 'E00000002', 'E00000003', 'E00000004'], cfg);
+  assert.ok(rb.erreurs.some((e) => /E00000003/.test(e) && /skip total/.test(e)), rb.erreurs.join('|'));
+  assert.ok(rb.comptes.has('E00000001') && rb.comptes.has('E00000004'));
+  console.log('tests lot refusé : ok');
+})().catch((x) => { console.error(x); process.exit(1); });

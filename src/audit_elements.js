@@ -99,6 +99,18 @@
     const items = (res.metaData && res.metaData.items) || {};
     return { rows: (res.rows || []).map((r) => ({ dx: r[ix.dx], pe: r[ix.pe], ou: r[ix.ou], v: Number(r[ix.v]) })), name: (id) => (items[id] && items[id].name) || id };
   };
+  // Lit un lot ; si DHIS2 refuse (409), coupe le lot en deux jusqu'à isoler l'élément fautif.
+  const litLot = async (api, ids, url, fn, erreurs, label, nomDe) => {
+    try { fn(rowsOf(await api(url(ids)))); }
+    catch (e) {
+      const m = String(e && e.message || e);
+      if (ids.length > 1 && /HTTP 409/.test(m)) {
+        const h = Math.ceil(ids.length / 2);
+        await litLot(api, ids.slice(0, h), url, fn, erreurs, label, nomDe);
+        await litLot(api, ids.slice(h), url, fn, erreurs, label, nomDe);
+      } else erreurs.push(label + ' : ' + (ids.length === 1 ? (nomDe(ids[0]) + ' (' + ids[0] + ') ') : '') + m);
+    }
+  };
   const chunk = (arr, n) => { const out = []; for (let i = 0; i < arr.length; i += Math.max(1, n)) out.push(arr.slice(i, i + Math.max(1, n))); return out; };
 
   // Liste de mois « YYYYMM » de debut à fin inclus.
@@ -244,8 +256,7 @@
     const lots = chunk(tous, parLot);
     for (let k = 0; k < lots.length; k++) {
       prog('Disponibilité : lot ' + (k + 1) + ' sur ' + lots.length);
-      try {
-        const r = rowsOf(await api('analytics.json?dimension=dx:' + lots[k].join(';') + '&dimension=pe:' + mois.join(';') + '&dimension=ou:LEVEL-' + cfg.niveaux.district + '&aggregationType=COUNT&skipMeta=false&displayProperty=NAME&skipRounding=true'));
+      await litLot(api, lots[k], (ii) => 'analytics.json?dimension=dx:' + ii.join(';') + '&dimension=pe:' + mois.join(';') + '&dimension=ou:LEVEL-' + cfg.niveaux.district + '&aggregationType=COUNT&skipMeta=false&displayProperty=NAME&skipRounding=true', (r) => {
         r.rows.forEach((x) => {
           if (!comptes.has(x.dx)) comptes.set(x.dx, new Map());
           const m = comptes.get(x.dx);
@@ -253,16 +264,15 @@
           m.get(x.pe).set(x.ou, x.v);
           noms.set(x.ou, r.name(x.ou));
         });
-      } catch (e) { erreurs.push('Disponibilité (lot ' + (k + 1) + ') : ' + (e && e.message || e)); }
+      }, erreurs, 'Disponibilité', (i) => (des.get(i) || {}).name || i);
     }
     // valeurs nationales (pour les ruptures)
     const lotsN = chunk(tous, Math.max(1, Math.floor(BUDGET / mois.length)));
     for (let k = 0; k < lotsN.length; k++) {
       prog('Séries nationales : lot ' + (k + 1) + ' sur ' + lotsN.length);
-      try {
-        const r = rowsOf(await api('analytics.json?dimension=dx:' + lotsN[k].join(';') + '&dimension=pe:' + mois.join(';') + '&dimension=ou:LEVEL-1&skipMeta=false&displayProperty=NAME&skipRounding=true'));
+      await litLot(api, lotsN[k], (ii) => 'analytics.json?dimension=dx:' + ii.join(';') + '&dimension=pe:' + mois.join(';') + '&dimension=ou:LEVEL-1&skipMeta=false&displayProperty=NAME&skipRounding=true', (r) => {
         r.rows.forEach((x) => { if (!valeurs.has(x.dx)) valeurs.set(x.dx, new Map()); valeurs.get(x.dx).set(x.pe, x.v); });
-      } catch (e) { erreurs.push('Séries nationales (lot ' + (k + 1) + ') : ' + (e && e.message || e)); }
+      }, erreurs, 'Séries nationales', (i) => (des.get(i) || {}).name || i);
     }
     // si rien n'a été lu, chercher pourquoi (années disponibles, requête réduite à un élément)
     const diag = [];
@@ -278,6 +288,17 @@
         const r = rowsOf(await api('analytics.json?dimension=dx:' + tous[0] + '&dimension=pe:' + mois.slice(-12).join(';') + '&dimension=ou:LEVEL-' + cfg.niveaux.district + '&aggregationType=COUNT&skipMeta=true'));
         diag.push('Lecture mensuelle d\u2019un seul élément (12 derniers mois) : ' + r.rows.length + ' ligne(s).');
       } catch (e) { diag.push('Lecture mensuelle d\u2019un seul élément impossible : ' + (e && e.message || e)); }
+    }
+    if (!comptes.size && tous.length) {
+      try { const si = await api('system/info.json'); diag.push('Dernière génération des tables analytiques : ' + (si.lastAnalyticsTableSuccess || 'aucune trouvée') + '.'); } catch (e) { diag.push('Date des tables analytiques illisible : ' + (e && e.message || e)); }
+      try {
+        const racine = [...ctx.ou.values()].find((o) => o.level === 1);
+        if (racine) {
+          const an = +cfg.fin.slice(0, 4);
+          const r = await api('dataValueSets.json?dataElement=' + tous.slice(0, 10).join('&dataElement=') + '&orgUnit=' + racine.id + '&children=true&startDate=' + (an - 3) + '-01-01&endDate=' + an + '-12-31&limit=5');
+          diag.push('Valeurs saisies (hors analytics, 10 premiers éléments) : ' + ((r.dataValues || []).length ? 'oui, par exemple en ' + [...new Set((r.dataValues || []).map((x) => x.period))].join(', ') : 'aucune') + '.');
+        }
+      } catch (e) { diag.push('Lecture des valeurs saisies impossible : ' + (e && e.message || e)); }
     }
     // formations attendues par district et formulaire
     const attDistrict = (ds) => { const m = new Map(); (ctx.attendues.get(ds) || []).forEach((o) => { const d = ctx.district(o); if (d) m.set(d.id, (m.get(d.id) || 0) + 1); }); return m; };
