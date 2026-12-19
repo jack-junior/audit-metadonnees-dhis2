@@ -1,6 +1,7 @@
 const assert = require('assert');
 const DHA = require('../src/engine.js');
 require('../src/audit_elements.js');
+require('../src/fiabilite.js');
 const A = DHA.aud;
 
 // --- analyses pures ---
@@ -87,5 +88,11 @@ const api = async (path) => {
   // erreur réseau : consignée, sans exception
   const bad = await A.audite(async () => { throw new Error('HTTP 409'); }, snap, ['E00000001'], cfg);
   assert.ok(bad.erreurs.length >= 1);
+  // règles évaluées au niveau formation : découpage par périodes pour rester sous la limite de lignes
+  let appels = 0;
+  const apiX = async (path) => { appels++; const q = new URLSearchParams(path.split('?')[1]); const dims = q.getAll('dimension').reduce((o, x) => { const [k, v] = x.split(':'); o[k] = v.split(';'); return o; }, {}); const rows = []; dims.pe.forEach((pe) => { rows.push(['E00000001', pe, 'F1', '5']); rows.push(['Otwf6t8LriB', pe, 'F1', '3']); }); return { headers: ['dx', 'pe', 'ou', 'value'].map((name) => ({ name })), rows, metaData: { items: {} } }; };
+  const ev = await DHA.fiab.evalues(apiX, ['Otwf6t8LriB'], '202301:202312', 'LEVEL-4', null, { data: {} }, { mois: A.mois('202301', '202312'), nUnites: 3000 });
+  assert.ok(appels > 1, 'périodes découpées : ' + appels);
+  assert.strictEqual(ev.X11.compared, 12);   // 12 mois comparés, quel que soit le découpage
   console.log('tests audit_donnees : ok');
 })().catch((x) => { console.error(x); process.exit(1); });

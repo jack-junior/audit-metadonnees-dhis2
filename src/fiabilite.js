@@ -172,19 +172,34 @@
 
     // Évalue, en lecture seule (GET analytics), les règles croisées qui touchent la liste.
     // Évalue aussi les règles de validation de DHIS2 qui touchent la liste (clés « V:<id> »).
-    async evalues(api, ids, periodes, ou, onProgress, snap) {
+    // opts : { mois: ['202301', ...], nUnites: nombre d'unités du niveau choisi } : les périodes sont découpées pour rester sous la limite de lignes d'analytics.
+    async evalues(api, ids, periodes, ou, onProgress, snap, opts) {
+      opts = opts || {};
       const idset = new Set(ids);
-      const todo = CROSS.filter((r) => [...r.refs].some((i) => idset.has(i))).map((r) => ({ key: r.id, nom: r.nom, g: r.g, op: r.op, d: r.d }));
+      const todo = CROSS.filter((r) => [...r.refs].some((i) => idset.has(i))).map((r) => ({ key: r.id, nom: r.nom, g: r.g, op: r.op, d: r.d, nrefs: r.refs.size }));
       ((snap && snap.data && snap.data.validationRules) || []).forEach((v) => {
         if (!(v.leftSide && v.rightSide)) return;
         const rs = new Set([...refsOf(v.leftSide.expression), ...refsOf(v.rightSide.expression)]);
-        if ([...rs].some((i) => idset.has(i))) todo.push({ key: 'V:' + v.id, nom: v.name || v.id, g: v.leftSide.expression, op: DHA.dhisOp(v.operator), d: v.rightSide.expression });
+        if ([...rs].some((i) => idset.has(i))) todo.push({ key: 'V:' + v.id, nom: v.name || v.id, g: v.leftSide.expression, op: DHA.dhisOp(v.operator), d: v.rightSide.expression, nrefs: rs.size });
       });
       const res = {};
       for (let k = 0; k < todo.length; k++) {
         const r = todo[k];
         if (onProgress) onProgress(k, todo.length, r.nom);
-        try { res[r.key] = await DHA.evalValueRule(api, { gauche: r.g, op: r.op, droite: r.d, periodes, ou }); } catch (e) { res[r.key] = { erreur: String(e && e.message || e) }; }
+        try {
+          const mois = opts.mois || DHA.expandPeriods([periodes]);
+          const nU = Math.max(1, opts.nUnites || 50);
+          const par = Math.max(1, Math.floor(40000 / (nU * Math.max(1, r.nrefs))));
+          const parts = [];
+          for (let i = 0; i < mois.length; i += par) parts.push(mois.slice(i, i + par));
+          const agg = { n: 0, compared: 0, skipped: 0, capped: false, rows: [] };
+          for (const pe of parts) {
+            const x = await DHA.evalValueRule(api, { gauche: r.g, op: r.op, droite: r.d, periodes: pe.join(' '), ou });
+            agg.n += x.n; agg.compared += x.compared; agg.skipped += x.skipped; agg.capped = agg.capped || x.capped;
+            if (agg.rows.length < 2000) agg.rows = agg.rows.concat(x.rows).slice(0, 2000);
+          }
+          res[r.key] = agg;
+        } catch (e) { res[r.key] = { erreur: String(e && e.message || e) }; }
       }
       return res;
     },

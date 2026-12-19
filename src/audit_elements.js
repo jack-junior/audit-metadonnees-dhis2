@@ -342,7 +342,8 @@
 
   /* ----- fiche d'un élément : les cinq volets avec leur statut ----- */
   const V5 = { nonfiable: 'alerte', averifier: 'attention', incomplet: 'nm', aucun: 'ok', introuvable: 'introuvable' };
-  A.VOLETS = [['v1', '1 Identité'], ['v2', '2 Succession'], ['v3', '3 Disponibilité'], ['v4', '4 Complétude'], ['v5', '5 Validité']];
+  // La complétude (v4) est une propriété du formulaire, pas de l'élément : elle a sa propre section, hors de cette liste.
+  A.VOLETS = [['v1', '1 Identité'], ['v2', '2 Succession'], ['v3', '3 Disponibilité'], ['v5', '4 Validité']];
   A.STATUT = { ok: 'OK', attention: 'Attention', alerte: 'Alerte', nm: 'Non mesuré', introuvable: 'Introuvable' };
   // row : ligne de DHA.fiab.run ; res : résultat de DHA.fiab.run ; audit : résultat de A.audite (ou null)
   A.fiche = (row, res, audit) => {
