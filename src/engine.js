@@ -967,17 +967,19 @@
       o.v[r[ix.dx]] = Number(r[ix.v]);
     });
     const viol = [];
+    const byPe = {};
     let compared = 0, skipped = 0;
     cells.forEach((c) => {
       const l = L.fn(c.v), r = R.fn(c.v);
       const ok = DHA.valueCompare(l, op, r);
       if (ok === null) { skipped++; return; }
       compared++;
+      byPe[c.pe] = (byPe[c.pe] || 0) + 1;
       if (!ok) viol.push({ ou: c.ou, ouName: nm(c.ou), pe: c.pe, peName: nm(c.pe), l, r });
     });
     viol.sort((a, b) => a.ouName.localeCompare(b.ouName, 'fr') || a.pe.localeCompare(b.pe));
     const cap = opts.cap || 2000;
-    return { n: viol.length, compared, skipped, capped: viol.length > cap, rows: viol.slice(0, cap), at: new Date().toISOString() };
+    return { n: viol.length, compared, skipped, byPe, capped: viol.length > cap, rows: viol.slice(0, cap), at: new Date().toISOString() };
   };
 
   DHA.fmtNum = (v) => (Math.round(v * 100) / 100).toLocaleString('fr-FR');

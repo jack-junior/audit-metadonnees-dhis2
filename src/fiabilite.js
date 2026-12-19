@@ -192,11 +192,12 @@
           const par = Math.max(1, Math.floor(40000 / (nU * Math.max(1, r.nrefs))));
           const parts = [];
           for (let i = 0; i < mois.length; i += par) parts.push(mois.slice(i, i + par));
-          const agg = { n: 0, compared: 0, skipped: 0, capped: false, rows: [] };
+          const agg = { n: 0, compared: 0, skipped: 0, capped: false, rows: [], byPe: {} };
           for (const pe of parts) {
-            const x = await DHA.evalValueRule(api, { gauche: r.g, op: r.op, droite: r.d, periodes: pe.join(' '), ou });
+            const x = await DHA.evalValueRule(api, { gauche: r.g, op: r.op, droite: r.d, periodes: pe.join(' '), ou }, { cap: opts.cap || 200000 });
             agg.n += x.n; agg.compared += x.compared; agg.skipped += x.skipped; agg.capped = agg.capped || x.capped;
-            if (agg.rows.length < 2000) agg.rows = agg.rows.concat(x.rows).slice(0, 2000);
+            Object.keys(x.byPe || {}).forEach((k) => { agg.byPe[k] = (agg.byPe[k] || 0) + x.byPe[k]; });
+            agg.rows = agg.rows.concat(x.rows);
           }
           res[r.key] = agg;
         } catch (e) { res[r.key] = { erreur: String(e && e.message || e) }; }

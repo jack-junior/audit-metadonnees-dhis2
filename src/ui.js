@@ -264,7 +264,7 @@
       tab: 'snap', snap: null, idx: null, findings: [], stats: [], settings: { disabled: [], allowedPrefixes: [], customRules: [] },
       f: { schemas: true, sev: '', rule: '', type: '', dec: '', q: '', page: 0, side: false, hideZero: true },
       dep: { kind: 'indicators', q: '', grp: '', use: '', sort: 'nom', page: 0, sel: null, hist: [], collapsed: false, sub: 'schema', exp: {} },
-      tgt: { ids: [], rows: null, use: '', q: '', msg: null }, fia: { ids: [], res: null, viol: null, v: '', q: '', msg: null, busy: false, pe: 'LAST_12_MONTHS', ou: 'USER_ORGUNIT_CHILDREN', prog: '', audit: null, debut: '202301', fin: '', nd: '', nf: '' }, notes: {}, plan: { sim: null, note: null }, diffNote: null,
+      tgt: { ids: [], rows: null, use: '', q: '', msg: null }, fia: { ids: [], res: null, viol: null, v: '', q: '', msg: null, busy: false, pe: 'LAST_12_MONTHS', ou: 'USER_ORGUNIT_CHILDREN', prog: '', audit: null, debut: '202301', fin: '', nd: '', nf: '', pd: '', pf: '', open: {}, charges: {} }, notes: {}, plan: { sim: null, note: null }, diffNote: null,
       srch: { q: '', type: '', page: 0 }, cmp: { a: '', b: '', res: null, err: null },
       prev: null, diff: null, dtype: 'indicators', busy: false, prog: '', msg: null,
     };
@@ -322,7 +322,7 @@
       S.idx = r.idx;
       mergeValueFindings();
       S.f = { sev: '', rule: '', type: '', dec: '', q: '', page: 0, side: S.f.side, hideZero: S.f.hideZero };
-      S.dep.sel = null; S.dep.hist = []; S.dep.exp = {}; S.plan.sim = null; S.diffNote = null; S.tgt.rows = null; S.fia.res = null; S.fia.viol = null; S.fia.audit = null;
+      S.dep.sel = null; S.dep.hist = []; S.dep.exp = {}; S.plan.sim = null; S.diffNote = null; S.tgt.rows = null; S.fia.res = null; S.fia.viol = null; S.fia.audit = null; S.fia.charges = {};
       S.diff = S.prev ? DHA.diff(S.prev, S.snap) : null;
     }
 
@@ -890,23 +890,27 @@
     }
 
 
-    /* ----- fiabilité d'une liste d'éléments de données ----- */
+    /* ----- audit d'une liste d'éléments de données ----- */
 
-    const FVC = { nonfiable: '#cf222e', averifier: '#bf8700', incomplet: '#57606a', aucun: '#1a7f37', introuvable: '#8250df' };
     function fiaResult() {
       if (!S.fia.res) S.fia.res = DHA.fiab.run(S.snap, S.fia.ids, S.findings, S.fia.viol);
       return S.fia.res;
     }
-    function fiaFiltered() {
-      const q = S.fia.q.trim().toLowerCase();
-      const res = fiaResult();
-      const pire = (r) => { const f = DHA.aud.fiche(r, res, S.fia.audit); const o = ['introuvable', 'alerte', 'attention', 'ok']; return o.find((k) => DHA.aud.VOLETS.some(([v]) => f[v].statut === k)) || 'nm'; };
-      return res.rows.filter((r) => (!S.fia.v || pire(r) === S.fia.v) && (!q || (r.name + ' ' + r.id).toLowerCase().includes(q)));
+    function fiaEnv() {
+      const nv = (S.fia.audit && S.fia.audit.cfg && S.fia.audit.cfg.niveaux) || {};
+      return { snap: S.snap, audit: S.fia.audit, viol: S.fia.viol, res: fiaResult(), niveau: nv.formation && nv.formation === nv.district ? 'formation' : 'district', ids: S.fia.ids };
+    }
+    function fiaPeriode() {
+      const m = S.fia.audit.mois;
+      let d = S.fia.pd && m.includes(S.fia.pd) ? S.fia.pd : m[0];
+      let f = S.fia.pf && m.includes(S.fia.pf) ? S.fia.pf : m[m.length - 1];
+      if (d > f) { const t = d; d = f; f = t; }
+      return [d, f];
     }
     async function setFia(text, label) {
       const ids = DHA.extractIds(text);
       if (!ids.length) { S.fia.msg = { k: 'err', t: "Aucun identifiant DHIS2 reconnu. Le fichier doit avoir une colonne « id » ou « identifiant », ou être une liste d'identifiants." }; render(); return; }
-      S.fia.ids = ids; S.fia.res = null; S.fia.viol = null; S.fia.v = ''; S.fia.q = '';
+      S.fia.ids = ids; S.fia.res = null; S.fia.viol = null; S.fia.audit = null; S.fia.charges = {}; S.fia.v = ''; S.fia.q = '';
       S.fia.msg = { k: 'ok', t: `${ids.length} identifiant(s) lus${label ? ' dans ' + label : ''}.` };
       await store.set(FKEY, ids);
       render();
@@ -916,54 +920,94 @@
       const msg = S.fia.msg ? `<div class="${S.fia.msg.k}">${esc(S.fia.msg.t)}</div>` : '';
       const loader = `
         <div class="card"><h2>${has ? 'Remplacer la liste' : "Charger une liste d'éléments de données"}</h2>
-          <p class="muted" style="margin-top:0">Pour chaque élément : est-il signalé par une règle de l'audit, une règle de validation DHIS2 ou une règle du dictionnaire, et que faut-il corriger ? Fichier CSV (colonne « id » ou « identifiant ») ou identifiants collés.</p>
+          <p class="muted" style="margin-top:0">Fichier CSV (colonne « id » ou « identifiant ») ou identifiants collés.</p>
           <div class="row"><label class="b">Choisir un fichier<input type="file" accept=".csv,.txt,.tsv,text/csv,text/plain" data-a="fiafile"></label></div>
           <div class="row"><textarea id="fiapaste" rows="3" placeholder="Identifiants séparés par des espaces, virgules ou retours à la ligne" style="width:100%"></textarea></div>
           <div class="row"><button class="b p" data-a="fiapastego">Analyser les identifiants collés</button></div>
         </div>`;
       if (!has) return msg + loader;
+      const au = S.fia.audit;
+      const opts = (sel) => au ? au.mois.map((m) => `<option value="${m}" ${m === sel ? 'selected' : ''}>${esc(DHA.synth.libMois(m))}</option>`).join('') : '';
+      const [pd, pf] = au ? fiaPeriode() : ['', ''];
       return `${msg}
-        <div class="row">
-          <button class="b p" data-a="fiarpt">Rapport (HTML)</button>
-          <button class="b" data-a="fiacsv">Tableau (CSV)</button>
-          <span class="grow"></span>
-          <button class="b" data-a="fiaclear">Effacer la liste</button>
-        </div>
-        <div class="card"><h2>Auditer sur les données</h2>
-          <p class="muted" style="margin-top:0">Mesure, en lecture seule, la disponibilité par période et par district, la complétude par formation, les successions entre éléments et la validité (règles de l'extension, de DHIS2 et de l'Excel). Les valeurs sont lues dans l'analytics DHIS2. Le volet 1 (identité) ne demande aucune donnée.</p>
+        <div class="card"><h2>Audit des éléments de données</h2>
           <div class="row"><label class="small">Début <input type="text" data-f="fiadeb" value="${esc(S.fia.debut)}" style="width:80px" placeholder="202301"></label>
           <label class="small">Fin <input type="text" data-f="fiafin" value="${esc(S.fia.fin || DHA.aud.moisPrecedent())}" style="width:80px"></label>
           <label class="small">Niveau district <input type="text" data-f="fiand" value="${esc(S.fia.nd || DHA.aud.niveaux(S.snap).district)}" style="width:50px"></label>
-          <label class="small">Niveau formation <input type="text" data-f="fianf" value="${esc(S.fia.nf || DHA.aud.niveaux(S.snap).formation)}" style="width:50px"></label>
+          <label class="small">Niveau formation sanitaire <input type="text" data-f="fianf" value="${esc(S.fia.nf || DHA.aud.niveaux(S.snap).formation)}" style="width:50px"></label>
           <button class="b p" data-a="fialance" ${S.fia.busy ? 'disabled' : ''}>${S.fia.busy ? 'Audit en cours…' : "Lancer l'audit"}</button></div>
-          <div class="small muted" id="fiaprog">${esc(S.fia.prog || (S.fia.audit ? 'Audit terminé.' : 'Non lancé : seul le volet 1 est mesuré.'))}</div>
-          ${S.fia.audit && S.fia.audit.erreurs.length ? `<div class="warn"><b>Parties non lues :</b><ul class="l">${S.fia.audit.erreurs.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
+          <div class="small muted" id="fiaprog">${esc(S.fia.prog || (au ? 'Audit terminé.' : 'Lecture seule. Mettre le même niveau aux deux champs pour un audit au niveau des formations sanitaires.'))}</div>
+          ${au && au.erreurs.length ? `<div class="warn"><b>Parties non lues :</b><ul class="l">${au.erreurs.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
         </div>
-        <div id="fiakpi"></div>
-        <div class="row">
-          <select data-f="fiav"><option value="">Tous (pire statut des 5 volets)</option>${['alerte', 'attention', 'ok', 'introuvable'].map((k) => `<option value="${k}" ${S.fia.v === k ? 'selected' : ''}>${esc(DHA.aud.STATUT[k])}</option>`).join('')}</select>
-          <input type="search" data-f="fiaq" placeholder="Rechercher un nom ou un identifiant" value="${esc(S.fia.q)}" class="grow" style="min-width:240px">
-        </div>
+        ${au ? `<div class="row">
+          <label class="small">Période du <select data-f="fiapd">${opts(pd)}</select></label>
+          <label class="small">au <select data-f="fiapf">${opts(pf)}</select></label>
+          <select data-f="fiav"><option value="">Tous les verdicts</option>${Object.entries(DHA.synth.VERDICTS).map(([k, l]) => `<option value="${k}" ${S.fia.v === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+          <input type="search" data-f="fiaq" placeholder="Rechercher un nom ou un identifiant" value="${esc(S.fia.q)}" class="grow" style="min-width:220px">
+          <button class="b p" data-a="fiarpt">Rapport (HTML)</button>
+          <button class="b" data-a="fiacsv">Tableau (CSV)</button>
+        </div>` : ''}
         <div id="fiares"></div>
         <details class="card" style="margin-top:12px"><summary>Remplacer la liste</summary>${loader}</details>`;
+    }
+    function fiaTable(cols, rows, max) {
+      const part = rows.slice(0, max || 300);
+      return `<table class="t"><thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${part.map((r) => `<tr>${r.map((c) => `<td class="small">${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>${rows.length > part.length ? `<div class="small muted">${part.length.toLocaleString('fr-FR')} premières lignes affichées sur ${rows.length.toLocaleString('fr-FR')} : le CSV les contient toutes.</div>` : ''}`;
+    }
+    function fiaDetail(l) {
+      const Y = DHA.synth, ch = S.fia.charges[l.id] || {}, lst = l.q[2].listes || {};
+      const nbf = (n) => Number(n).toLocaleString('fr-FR');
+      const lignes = (q) => q.lignes.map((t) => `<div class="small">${esc(t)}</div>`).join('');
+      const mini = (t) => `<div class="small muted" style="margin-bottom:2px"><b>${esc(t)}</b></div>`;
+      const q3 = lignes(l.q[2])
+        + (lst.silencieuses && lst.silencieuses.length ? `<details><summary class="small">${lst.silencieuses.length} centre(s) sans aucun rapport</summary>${fiaTable(['Centre', 'District'], lst.silencieuses.map((o) => [o.name, o.district]), 500)}</details>` : '')
+        + (lst.irregulieres && lst.irregulieres.length ? `<details><summary class="small">${lst.irregulieres.length} centre(s) irréguliers</summary>${fiaTable(['Centre', 'District', 'Mois rapportés'], lst.irregulieres.map((o) => [o.name, o.district, o.n + ' sur ' + lst.mois]), 500)}</details>` : '')
+        + (lst.ds ? (ch.centresElement ? `<details open><summary class="small">${nbf(ch.centresElement.length)} centre(s) ont envoyé le rapport sans renseigner cet élément</summary>${fiaTable(['Centre', 'District', 'Mois renseignés'], ch.centresElement.map((o) => [o.centre, o.district, o.renseignes + ' sur ' + o.rapports]), 500)}</details>` : `<div class="row"><button class="b" data-a="fiace" data-v="${esc(l.id)}" ${ch.busy ? 'disabled' : ''}>${ch.busy === 'ce' ? 'Lecture…' : "Voir les centres qui n'ont pas renseigné l'élément"}</button></div>`) : '');
+      const aDesRegles = l.q[3].lignes.some((t) => /non respecté/.test(t));
+      const q4 = lignes(l.q[3])
+        + (ch.centresMois ? `<details open><summary class="small">${nbf(ch.centresMois.length)} centre(s)-mois en écart</summary>${fiaTable(['Contrôle', 'Centre', 'District', 'Mois', 'Valeur', 'Comparée à', 'Écart'], ch.centresMois.map((o) => [o.regle, o.centre, o.district, Y.libMois(o.pe), nbf(o.l), nbf(o.r), '+' + nbf(o.ecart)]), 300)}<div class="row"><button class="b" data-a="fiacmcsv" data-v="${esc(l.id)}">Exporter les centres-mois (CSV)</button></div></details>`
+          : aDesRegles ? `<div class="row"><button class="b" data-a="fiacm" data-v="${esc(l.id)}" ${ch.busy ? 'disabled' : ''}>${ch.busy === 'cm' ? 'Lecture…' : 'Identifier les centres-mois'}</button> <span class="small muted">${esc(ch.prog || 'Relit DHIS2 au niveau des formations sanitaires.')}</span></div>` : '');
+      return `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:10px;padding:8px 12px 12px;background:#fafbfc">`
+        + [[0, lignes(l.q[0])], [1, lignes(l.q[1])], [2, q3], [3, q4]].map(([i, h]) => `<div style="border:1px solid #d9dee4;background:#fff;padding:8px 10px">${mini(l.q[i].titre)}${h}</div>`).join('') + '</div>';
     }
     function drawFia() {
       const el = $('#fiares');
       if (!el) return;
-      const res = fiaResult();
-      const kp = (n, l, c) => `<div class="kpi"><b style="color:${c || 'inherit'}">${n.toLocaleString('fr-FR')}</b><span>${l}</span></div>`;
-      const fiches = new Map(res.rows.map((r) => [r.id, DHA.aud.fiche(r, res, S.fia.audit)]));
-      const tally = (v) => ['alerte', 'attention', 'ok', 'nm', 'introuvable'].map((k) => res.rows.filter((r) => fiches.get(r.id)[v].statut === k).length);
-      $('#fiakpi').innerHTML = (S.fia.audit ? '' : '<div class="warn" style="margin-bottom:10px"><b>Audit sur les données non lancé.</b> Seul le volet 1 (identité) est mesuré. Les volets 2 à 5 restent « Non mesuré ».</div>') + (res.communs || []).map((c) => `<div class="card" style="margin-bottom:10px"><b>${esc(c.titre)} : ${c.n} élément(s).</b> ${esc(c.texte)}<div class="small muted">Action proposée : ${esc(c.action)}</div></div>`).join('') +
-        (S.fia.audit ? [...S.fia.audit.completude.entries()].map(([ds, c]) => c.nm ? `<div class="card" style="margin-bottom:10px"><b>Complétude : ${esc((((S.snap.data.dataSets || []).find((x) => x.id === ds)) || {}).name || ds)}</b> non mesurée${c.erreur ? ' : ' + esc(c.erreur) : ''}</div>` : `<div class="card" style="margin-bottom:10px"><b>Complétude par centre : ${esc(c.nom)}</b> <span class="badge" style="background:${({ ok: '#1a7f37', attention: '#bf8700', alerte: '#cf222e' })[c.statut] || '#8c959f'};color:#fff">${esc(DHA.aud.STATUT[c.statut] || '')}</span><div class="small">${Math.round((c.taux || 0) * 100)} % des rapports attendus reçus (${esc(c.fenetre)}), ${c.attendues} formation(s) attendues.</div><details><summary class="small">${c.silencieuses.length} formation(s) sans aucun rapport</summary><ul class="l small">${c.silencieuses.map((o) => `<li>${esc(o.name)} <span class="muted">${esc(o.district)}</span></li>`).join('')}</ul></details><details><summary class="small">${c.irregulieres.length} formation(s) irrégulières</summary><ul class="l small">${c.irregulieres.map((o) => `<li>${esc(o.name)} <span class="muted">${esc(o.district)} · ${o.n} mois sur ${c.mois}</span></li>`).join('')}</ul></details></div>`).join('') : '') +
-        `<table style="margin-bottom:12px"><thead><tr><th>Volet</th><th class="n">Alerte</th><th class="n">Attention</th><th class="n">OK</th><th class="n">Non mesuré</th><th class="n">Introuvable</th></tr></thead><tbody>${DHA.aud.VOLETS.map(([v, l]) => `<tr><td>${esc(l)}</td>${tally(v).map((n) => `<td class="n">${n}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
-      const rows = fiaFiltered();
-      const BD = { ok: '#1a7f37', attention: '#bf8700', alerte: '#cf222e', introuvable: '#8250df', nm: '#8c959f' };
-      const cell = (x) => `<td class="small"><span class="badge" style="background:${BD[x.statut]};color:#fff">${esc(DHA.aud.STATUT[x.statut])}</span><ul class="l">${x.constats.map((c) => `<li>${esc(c)}</li>`).join('')}${(x.manuelles || []).map((m) => `<li class="muted">Manuel : ${esc(m)}</li>`).join('')}</ul></td>`;
-      el.innerHTML = `<div class="small muted" style="margin:4px 0">${rows.length.toLocaleString('fr-FR')} élément(s) affiché(s)</div>
-        <table><thead><tr><th>Élément</th>${DHA.aud.VOLETS.map(([, l]) => `<th>${esc(l)}</th>`).join('')}</tr></thead><tbody>
-        ${rows.map((r) => { const f = fiches.get(r.id); return `<tr><td>${esc(r.name || '(introuvable)')}<div class="mono">${esc(r.id)}</div></td>${DHA.aud.VOLETS.map(([v]) => cell(f[v])).join('')}</tr>`; }).join('')}
-        </tbody></table>`;
+      if (!S.fia.audit) { el.innerHTML = '<div class="muted small">Lancer l\'audit pour obtenir, élément par élément, un verdict et les réponses aux quatre questions : doublons, disponibilité, centres qui ne rapportent pas, valeurs cohérentes.</div>'; return; }
+      const [d, f] = fiaPeriode();
+      const toutes = DHA.synth.toutes(fiaEnv(), d, f);
+      const q = S.fia.q.trim().toLowerCase();
+      const lignes = toutes.filter((l) => (!S.fia.v || l.verdict === S.fia.v) && (!q || (l.name + ' ' + l.id).toLowerCase().includes(q)));
+      const n = (v) => toutes.filter((l) => l.verdict === v).length;
+      const COL = { utilisable: '#2f6b3f', reserves: '#8a5a00', non: '#a3262a' };
+      const ordre = { non: 0, reserves: 1, utilisable: 2 };
+      const themes = [...new Set(lignes.map((l) => l.theme))].sort((a, b) => a.localeCompare(b, 'fr'));
+      const grid = 'display:grid;grid-template-columns:2.4fr 1fr 1fr 1fr 3fr;gap:12px;padding:8px 10px;align-items:start';
+      const kp = (k) => `<div class="kpi"><b style="color:${COL[k]}">${n(k)}</b><span>${esc(DHA.synth.VERDICTS[k])}</span></div>`;
+      el.innerHTML = `<div class="grid" style="margin:10px 0">${kp('utilisable')}${kp('reserves')}${kp('non')}</div>
+        <div class="small muted" style="margin-bottom:6px">Cliquer sur un élément pour afficher les réponses aux quatre questions. ${lignes.length.toLocaleString('fr-FR')} élément(s) affiché(s).</div>
+        <div style="${grid};background:#f5f7fa;font-weight:600;font-size:13px;border-bottom:1px solid #d9dee4"><span>Élément</span><span>Verdict</span><span>Utilisable à partir de</span><span>Districts à exclure</span><span>Raison</span></div>
+        ${themes.map((t) => `<div class="small muted" style="padding:5px 10px;background:#f5f7fa;font-weight:600;text-transform:uppercase;border-bottom:1px solid #d9dee4">${esc(t)}</div>` + lignes.filter((l) => l.theme === t).sort((a, b) => ordre[a.verdict] - ordre[b.verdict] || a.name.localeCompare(b.name, 'fr')).map((l) => `<details class="fel" data-id="${esc(l.id)}" ${S.fia.open[l.id] ? 'open' : ''} style="border-bottom:1px solid #d9dee4">
+          <summary style="${grid};cursor:pointer;list-style:none;font-size:13px"><span><span class="fia-arrow" style="display:inline-block;width:14px;color:#616e7c">${S.fia.open[l.id] ? '▾' : '▸'}</span>${esc(l.name)}<div class="mono" style="margin-left:14px">${esc(l.id)}</div></span>
+          <b style="color:${COL[l.verdict]}">${esc(DHA.synth.VERDICTS[l.verdict])}</b><span>${l.depuis ? esc(DHA.synth.libMois(l.depuis)) : l.verdict === 'non' ? '—' : 'Début de la période'}</span><span class="muted">${esc(l.exclus.slice(0, 3).join(', ') + (l.exclus.length > 3 ? ' +' + (l.exclus.length - 3) : '')) || '—'}</span><span class="muted">${esc(l.raison)}</span></summary>
+          ${S.fia.open[l.id] ? fiaDetail(l) : ''}</details>`).join('')).join('')}`;
+      el.querySelectorAll('details.fel').forEach((dt) => dt.addEventListener('toggle', () => {
+        const id = dt.dataset.id, ouvert = dt.open;
+        if (!!S.fia.open[id] === ouvert) return;
+        S.fia.open[id] = ouvert;
+        drawFia();
+      }));
+    }
+    async function fiaCharge(id, kind) {
+      const env = fiaEnv(), [d, f] = fiaPeriode();
+      const ch = S.fia.charges[id] = S.fia.charges[id] || {};
+      ch.busy = kind; ch.prog = ''; drawFia();
+      try {
+        const say = (t) => { ch.prog = t; const e = box.querySelector('[data-a="fiacm"][data-v="' + id + '"]'); if (e && e.nextElementSibling) e.nextElementSibling.textContent = t; };
+        if (kind === 'cm') ch.centresMois = await DHA.synth.centresMois(opt.api, env, id, d, f, say);
+        else ch.centresElement = await DHA.synth.centresElement(opt.api, env, id, d, f, say);
+      } catch (err) { ch.prog = 'Lecture interrompue : ' + (err && err.message ? err.message : err); }
+      ch.busy = false; drawFia();
     }
 
     function drawTgt() {
@@ -1551,10 +1595,13 @@
       else if (a === 'tgtpastego') await setTargets($('#tgtpaste').value, '');
       else if (a === 'fiapastego') await setFia($('#fiapaste').value, '');
       else if (a === 'fiaclear') { S.fia.ids = []; S.fia.res = null; S.fia.viol = null; await store.set(FKEY, []); render(); }
-      else if (a === 'fiarpt') { const m = (S.snap && S.snap.meta) || {}; download(`fiabilite_elements_${stamp()}.html`, DHA.fiab.toHtml(Object.assign({ audit: S.fia.audit }, fiaResult()), { instance: m.source || '', date: m.takenAt ? new Date(m.takenAt).toLocaleString('fr-FR') : '', evalue: S.fia.viol ? { periodes: S.fia.pe, ou: S.fia.ou } : null }), 'text/html;charset=utf-8'); }
-      else if (a === 'fiacsv') download(`fiabilite_elements_${stamp()}.csv`, DHA.fiab.toCsv({ rows: fiaFiltered(), aud: fiaResult().aud, audit: S.fia.audit, res: fiaResult() }), 'text/csv;charset=utf-8');
+      else if (a === 'fiarpt' && S.fia.audit) { const m = (S.snap && S.snap.meta) || {}; const [d, f] = fiaPeriode(); const charges = {}; Object.keys(S.fia.charges).forEach((k) => { charges[k] = S.fia.charges[k]; }); download(`audit_elements_${stamp()}.html`, DHA.synth.toHtml(fiaEnv(), d, f, { instance: m.source || '', date: m.takenAt ? new Date(m.takenAt).toLocaleString('fr-FR') : '' }, charges), 'text/html;charset=utf-8'); }
+      else if (a === 'fiacsv' && S.fia.audit) { const [d, f] = fiaPeriode(); download(`audit_elements_${stamp()}.csv`, DHA.synth.toCsv(DHA.synth.toutes(fiaEnv(), d, f)), 'text/csv;charset=utf-8'); }
+      else if (a === 'fiace') await fiaCharge(v, 'ce');
+      else if (a === 'fiacm') await fiaCharge(v, 'cm');
+      else if (a === 'fiacmcsv') { const ch = S.fia.charges[v]; if (ch && ch.centresMois) download(`centres_mois_${v}_${stamp()}.csv`, DHA.toCsv(ch.centresMois, [{ label: 'Contrôle', key: 'regle' }, { label: 'Centre', key: 'centre' }, { label: 'District', key: 'district' }, { label: 'Mois', key: 'pe' }, { label: 'Valeur', key: 'l' }, { label: 'Comparée à', key: 'r' }, { label: 'Écart', key: 'ecart' }]), 'text/csv;charset=utf-8'); }
       else if (a === 'fialance') {
-        S.fia.busy = true; S.fia.prog = 'Démarrage'; S.fia.audit = null; S.fia.viol = null; S.fia.res = null; render();
+        S.fia.busy = true; S.fia.prog = 'Démarrage'; S.fia.audit = null; S.fia.viol = null; S.fia.res = null; S.fia.charges = {}; S.fia.open = {}; S.fia.pd = ''; S.fia.pf = ''; render();
         const say = (t) => { S.fia.prog = t; const el = box.querySelector('#fiaprog'); if (el) el.textContent = t; };
         try {
           const nv = DHA.aud.niveaux(S.snap);
@@ -1634,6 +1681,7 @@
       if (f === 'rulesel') { S.f.rule = t.value; S.f.page = 0; drawFindSide(); drawFindings(); return; }
       if (f === 'tgtuse') { S.tgt.use = t.value; drawTgt(); return; }
       if (f === 'fiav') { S.fia.v = t.value; drawFia(); return; }
+      if (f === 'fiapd' || f === 'fiapf') { S.fia[f === 'fiapd' ? 'pd' : 'pf'] = t.value; S.fia.charges = {}; drawFia(); return; }
       if (a === 'fiafile' && t.files[0]) {
         const fr = new FileReader();
         fr.onload = () => setFia(String(fr.result), t.files[0].name);

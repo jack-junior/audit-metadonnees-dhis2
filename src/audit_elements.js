@@ -282,7 +282,8 @@
       series.set(id, { serie, formulaire: fp, att });
     });
     // 4. complétude par formation, par formulaire (fenêtre : derniers mois)
-    const fen = mois.slice(-FENETRE_COMPLETUDE);
+    const fen = mois;                         // rapports reçus sur toute la période lue, pour pouvoir recalculer sur une sous-période
+    const rapports = new Map();
     const dsUtiles = new Set();
     ids.forEach((id) => { const s = series.get(id); if (s && s.formulaire.principal) dsUtiles.add(s.formulaire.principal); });
     const completude = new Map();
@@ -303,6 +304,7 @@
         c.statut = A.statutCompletude(c.taux, cfg.seuils);
         c.nom = (ctx.dsets.get(ds) || {}).name || ds;
         c.fenetre = fen[0] + ' à ' + fen[fen.length - 1];
+        rapports.set(ds, recus);
         c.silencieuses = c.silencieuses.map((o) => ({ id: o.id, name: o.name, district: (ctx.district(o) || {}).name || '' }));
         c.irregulieres = c.irregulieres.map((o) => ({ id: o.id, name: o.name, n: o.n, district: (ctx.district(o) || {}).name || '' }));
         completude.set(ds, c);
@@ -336,7 +338,7 @@
       const comp = s.formulaire.principal ? completude.get(s.formulaire.principal) : null;
       out.set(id, { dispo: Object.assign({}, d, sd), succession: { statut: stat2, constats: sc }, completude: comp ? Object.assign({ ds: s.formulaire.principal }, comp) : null });
     });
-    return { elements: out, completude, erreurs, cfg, mois, nTous: tous.length };
+    return { elements: out, completude, erreurs, cfg, mois, nTous: tous.length, series, comptes, rapports, ctx, ident, noms, des };
   };
 
 
