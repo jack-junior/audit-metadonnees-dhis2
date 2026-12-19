@@ -264,6 +264,21 @@
         r.rows.forEach((x) => { if (!valeurs.has(x.dx)) valeurs.set(x.dx, new Map()); valeurs.get(x.dx).set(x.pe, x.v); });
       } catch (e) { erreurs.push('Séries nationales (lot ' + (k + 1) + ') : ' + (e && e.message || e)); }
     }
+    // si rien n'a été lu, chercher pourquoi (années disponibles, requête réduite à un élément)
+    const diag = [];
+    if (!comptes.size && tous.length) {
+      prog('Aucune valeur lue : recherche de la cause');
+      const an = []; for (let y = +cfg.debut.slice(0, 4) - 3; y <= +cfg.fin.slice(0, 4); y++) an.push(y);
+      try {
+        const r = rowsOf(await api('analytics.json?dimension=dx:' + tous.slice(0, 20).join(';') + '&dimension=pe:' + an.join(';') + '&dimension=ou:LEVEL-1&skipMeta=true'));
+        const ys = [...new Set(r.rows.map((x) => x.pe))].sort();
+        diag.push(ys.length ? 'Valeurs trouvées pour les années : ' + ys.join(', ') + '.' : 'Aucune valeur annuelle trouvée pour ' + an[0] + ' à ' + an[an.length - 1] + ' (20 premiers éléments).');
+      } catch (e) { diag.push('Lecture annuelle impossible : ' + (e && e.message || e)); }
+      try {
+        const r = rowsOf(await api('analytics.json?dimension=dx:' + tous[0] + '&dimension=pe:' + mois.slice(-12).join(';') + '&dimension=ou:LEVEL-' + cfg.niveaux.district + '&aggregationType=COUNT&skipMeta=true'));
+        diag.push('Lecture mensuelle d\u2019un seul élément (12 derniers mois) : ' + r.rows.length + ' ligne(s).');
+      } catch (e) { diag.push('Lecture mensuelle d\u2019un seul élément impossible : ' + (e && e.message || e)); }
+    }
     // formations attendues par district et formulaire
     const attDistrict = (ds) => { const m = new Map(); (ctx.attendues.get(ds) || []).forEach((o) => { const d = ctx.district(o); if (d) m.set(d.id, (m.get(d.id) || 0) + 1); }); return m; };
     const attCache = new Map();
@@ -338,7 +353,7 @@
       const comp = s.formulaire.principal ? completude.get(s.formulaire.principal) : null;
       out.set(id, { dispo: Object.assign({}, d, sd), succession: { statut: stat2, constats: sc }, completude: comp ? Object.assign({ ds: s.formulaire.principal }, comp) : null });
     });
-    return { elements: out, completude, erreurs, cfg, mois, nTous: tous.length, series, comptes, rapports, ctx, ident, noms, des };
+    return { elements: out, completude, erreurs, vide: !comptes.size && tous.length > 0, diag, cfg, mois, nTous: tous.length, series, comptes, rapports, ctx, ident, noms, des };
   };
 
 

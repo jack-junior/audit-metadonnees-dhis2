@@ -217,6 +217,7 @@
   ]);
 
   S.toHtml = (env, debut, fin, ctx, charges) => {
+    if (env.audit.vide) return '<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>Audit des éléments</title></head><body style="font:14px Segoe UI,Arial,sans-serif;max-width:800px;margin:30px auto"><h1>Audit des éléments de données</h1><p>DHIS2 n\u2019a renvoyé aucune valeur pour ces éléments sur la période : aucun verdict n\u2019est donné.</p><ul>' + (env.audit.diag || []).map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul></body></html>';
     const lignes = S.toutes(env, debut, fin);
     charges = charges || {};
     const n = (v) => lignes.filter((l) => l.verdict === v).length;

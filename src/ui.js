@@ -974,6 +974,7 @@
       const el = $('#fiares');
       if (!el) return;
       if (!S.fia.audit) { el.innerHTML = '<div class="muted small">Lancer l\'audit pour obtenir, élément par élément, un verdict et les réponses aux quatre questions : doublons, disponibilité, centres qui ne rapportent pas, valeurs cohérentes.</div>'; return; }
+      if (S.fia.audit.vide) { el.innerHTML = `<div class="warn"><b>DHIS2 n'a renvoyé aucune valeur pour ces éléments sur cette période.</b> L'audit ne peut donc pas conclure : aucun verdict n'est donné.<ul class="l">${(S.fia.audit.diag || []).map((x) => `<li>${esc(x)}</li>`).join('')}</ul><div class="small muted">Causes possibles : tables analytiques non générées ou anciennes, période sans données, éléments non agrégés par analytics.</div></div>`; return; }
       const [d, f] = fiaPeriode();
       const toutes = DHA.synth.toutes(fiaEnv(), d, f);
       const q = S.fia.q.trim().toLowerCase();

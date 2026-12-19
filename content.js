@@ -13,8 +13,12 @@
   const apiBase = location.origin + base;
 
   const api = (p) =>
-    fetch(apiBase + '/api/' + p, { method: 'GET', credentials: 'same-origin', headers: { Accept: 'application/json' } }).then((r) => {
-      if (!r.ok) throw new Error('HTTP ' + r.status);
+    fetch(apiBase + '/api/' + p, { method: 'GET', credentials: 'same-origin', headers: { Accept: 'application/json' } }).then(async (r) => {
+      if (!r.ok) {
+        let m = '';
+        try { const j = await r.json(); m = j.message || j.httpStatus || ''; } catch (e) { /* corps illisible */ }
+        throw new Error('HTTP ' + r.status + (m ? ' : ' + String(m).slice(0, 220) : ''));
+      }
       return r.json();
     });
 
