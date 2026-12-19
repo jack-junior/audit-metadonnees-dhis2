@@ -3,7 +3,7 @@ const { JSDOM } = require('jsdom');
 const fs = require('fs'), path = require('path');
 const dom = new JSDOM('<!doctype html><div id="app"></div>', { runScripts: 'outside-only', url: 'https://dhis.test/dhis-web-x/' });
 const w = dom.window;
-['engine.js', 'fiabilite.js', 'ui.js'].forEach((f) => w.eval(fs.readFileSync(path.join(__dirname, '../src', f), 'utf8')));
+['engine.js', 'fiabilite.js', 'audit_elements.js', 'ui.js'].forEach((f) => w.eval(fs.readFileSync(path.join(__dirname, '../src', f), 'utf8')));
 const DHA = w.DHA;
 const de = (id, name, extra) => Object.assign({ id, name, domainType: 'AGGREGATE', valueType: 'INTEGER', aggregationType: 'SUM', zeroIsSignificant: true, dataSetElements: [{ dataSet: { id: 'DS1' } }] }, extra);
 const E = DHA.EMPTY_DATA;
@@ -22,7 +22,7 @@ const api = async () => ({ headers: [{ name: 'dx' }, { name: 'pe' }, { name: 'ou
   ctl.go('fia');
   const root = w.document.getElementById('app').shadowRoot || w.document.getElementById('app');
   let txt = root.textContent;
-  if (!txt.includes('Fiabilité') || !txt.includes('CPN4+')) throw new Error('Onglet Fiabilité vide');
+  if (!txt.includes('Audit des éléments') || !txt.includes('CPN4+')) throw new Error('Onglet Fiabilité vide');
   if (!txt.includes('Introuvable')) throw new Error('Identifiant introuvable non signalé');
   console.log('avant évaluation :', ctl.state.fia.res.rows.map((r) => r.id + '=' + r.verdict).join(' '));
   ctl.state.fia.viol = await DHA.fiab.evalues(api, ctl.state.fia.ids, 'LAST_12_MONTHS', 'USER_ORGUNIT_CHILDREN', null, snap);

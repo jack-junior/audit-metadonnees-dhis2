@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Audit des métadonnées DHIS2",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Instantané de la configuration de DHIS2, contrôles de cohérence, dépendances et comparaison avant/après. Lecture seule.",
   "permissions": ["storage"],
   "host_permissions": ["https://raw.githubusercontent.com/*"],
@@ -11,7 +11,7 @@
   "content_scripts": [
     {
       "matches": ["https://*/*dhis-web-*"],
-      "js": ["src/engine.js", "src/fiabilite.js", "src/ui.js", "content.js"],
+      "js": ["src/engine.js", "src/fiabilite.js", "src/audit_elements.js", "src/ui.js", "content.js"],
       "run_at": "document_idle"
     }
   ]

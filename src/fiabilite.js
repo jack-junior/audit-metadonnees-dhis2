@@ -96,6 +96,7 @@
       const vrs = (D.validationRules || []).filter((v) => v.leftSide && v.rightSide);
       const byEl = new Map();
       (findings || []).forEach((f) => { if (f.type === 'élément de données') { if (!byEl.has(f.id)) byEl.set(f.id, []); byEl.get(f.id).push(f); } });
+      const zeroEls = [];
       const covCache = {};
       CROSS.forEach((r) => { covCache[r.id] = coverage(r, vrs); });
       const rules = {}; // règles à créer, dédupliquées
@@ -110,12 +111,7 @@
         const isCount = /^(INTEGER|NUMBER|INTEGER_POSITIVE|INTEGER_ZERO_OR_POSITIVE)$/.test(vt);
         const codes = EXCEL.elements[id] || [];
         if (isCount && codes.includes('G2') && de.zeroIsSignificant === false) {
-          row.constats.push({ rule: 'F-G2', nom: 'Zéro non significatif', sev: 'moyenne', msg: 'Les zéros saisis ne sont pas enregistrés : impossible de distinguer un zéro d\u2019un manquant.' });
-          row.actions.push({ t: 'config', txt: 'Activer « zéro significatif » sur cet élément (sinon un zéro est confondu avec un manquant).', sev: 'moyenne' });
-        }
-        if (codes.includes('G5') && (vt === 'NUMBER' || vt === 'INTEGER')) {
-          row.constats.push({ rule: 'F-G5', nom: 'Type de valeur trop permissif', sev: 'info', msg: 'Type « ' + vt + ' » : accepte les valeurs négatives' + (vt === 'NUMBER' ? ' et décimales' : '') + ' pour un effectif.' });
-          row.actions.push({ t: 'config', txt: 'Envisager le type « Entier positif ou zéro » si l’élément est un effectif.', sev: 'info' });
+          zeroEls.push(id);
         }
         if (codes.includes('M:Stock de fin de mois') && !/^LAST/.test(de.aggregationType || '')) {
           row.constats.push({ rule: 'F-STK', nom: 'Stock sommé sur la période', sev: 'haute', msg: 'Stock de fin de mois avec agrégation « ' + (de.aggregationType || '?') + ' » : sommé sur plusieurs mois.' });
@@ -168,7 +164,10 @@
       });
       rows.sort((a, b) => VORDER[a.verdict] - VORDER[b.verdict] || String(a.name).localeCompare(String(b.name), 'fr'));
       const aCreer = Object.values(rules).map((x) => ({ id: x.rule.id, nom: x.rule.nom, gravite: x.rule.gravite, texte: readable(x.rule.g, nameOf) + ' ' + (OPSYM[x.rule.op] || x.rule.op) + ' ' + readable(x.rule.d, nameOf), gauche: x.rule.g, droite: x.rule.d, op: x.rule.op, note: x.rule.note || '', elements: x.elements }));
-      return { rows, aCreer, n: ids.length };
+      const communs = [];
+      if (zeroEls.length) communs.push({ id: 'C-ZERO', n: zeroEls.length, titre: 'Zéro significatif désactivé', texte: 'Les zéros saisis ne sont pas enregistrés : un zéro ne se distingue pas d\u2019un manquant dans les analyses.', action: 'Décider, élément par élément ou par groupe, d\u2019activer « zéro significatif » pour les effectifs où un zéro est une information.', ids: zeroEls });
+      const aud = DHA.aud ? DHA.aud.identite(snap, ids) : new Map();
+      return { rows, aCreer, communs, aud, n: ids.length, evalue: !!viol };
     },
 
     // Évalue, en lecture seule (GET analytics), les règles croisées qui touchent la liste.
@@ -192,7 +191,9 @@
 
     toCsv(result, nameOf) {
       const cols = [
-        { label: 'Verdict', get: (r) => VERDICT[r.verdict] }, { label: 'Élément', key: 'name' }, { label: 'Identifiant', key: 'id' },
+        { label: 'Verdict validité', get: (r) => VERDICT[r.verdict] }, { label: 'Élément', key: 'name' }, { label: 'Identifiant', key: 'id' },
+        { label: 'Identité et doublons', get: (r) => { const a = result.aud && result.aud.get(r.id); return a ? a.statut : ''; } },
+        { label: 'Détail identité', get: (r) => { const a = result.aud && result.aud.get(r.id); return a ? a.constats.map((c) => c.txt).join(' | ') : ''; } },
         { label: 'Constats de configuration', get: (r) => r.constats.map((c) => c.nom + ' (' + c.sev + ')').join(' ; ') },
         { label: 'Règles du dictionnaire', get: (r) => r.regles.map((x) => x.nom + (x.violations ? ' : ' + x.violations.n + ' violation(s)' : '')).join(' ; ') },
         { label: 'Règles de validation DHIS2', get: (r) => r.dhisRegles.map((x) => x.nom + (x.violations ? ' : ' + x.violations.n + ' violation(s)' : '')).join(' ; ') },
@@ -210,7 +211,9 @@
       const evalue = ctx && ctx.evalue;
       const cfg = rows.filter((r) => r.actions.some((a) => a.t === 'config'));
       const data = rows.filter((r) => r.donnees.length);
-      const manu = rows.filter((r) => r.manuelles.length);
+      const mg = {};
+      rows.forEach((r) => r.manuelles.forEach((m) => { (mg[m] = mg[m] || { nom: m, ce: (EXCEL.manuelles[m] || {}).ce || '', els: [] }).els.push(r.name); }));
+      const manuGroups = Object.values(mg).sort((a, b) => b.els.length - a.els.length);
       return `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>Fiabilité des éléments de données</title><style>
 body{font:14px/1.45 system-ui,Segoe UI,Arial;margin:24px;color:#1f2328;max-width:1200px}h1{font-size:22px}h2{font-size:17px;margin-top:28px;border-bottom:1px solid #d0d7de;padding-bottom:4px}
 table{border-collapse:collapse;width:100%;margin:8px 0}th,td{border:1px solid #d0d7de;padding:5px 8px;vertical-align:top;text-align:left;font-size:13px}th{background:#f6f8fa}
@@ -219,6 +222,8 @@ table{border-collapse:collapse;width:100%;margin:8px 0}th,td{border:1px solid #d
 <p class="m">Instance : ${e(ctx && ctx.instance || '')} · Instantané : ${e(ctx && ctx.date || '')} · ${result.n} élément(s) analysé(s) · Rapport produit par l'extension d'audit (lecture seule)</p>
 <div>${['nonfiable', 'averifier', 'incomplet', 'aucun', 'introuvable'].map((v) => `<span class="k"><b style="color:${col[v]}">${n(v)}</b>${e(VERDICT[v])}</span>`).join('')}</div>
 <p class="m">Non fiable : constat de gravité haute ou règle impossible violée. À vérifier : constat de gravité moyenne ou règle pouvant avoir une explication légitime. Contrôles incomplets : règles applicables non évaluées sur les données.</p>
+${result.evalue ? '' : '<div style="border:1px solid #bf8700;background:#fff8c5;border-radius:6px;padding:8px 12px;margin:10px 0"><b>Règles non évaluées sur les données.</b> Ce rapport ne montre que la configuration des éléments. Les violations des règles du dictionnaire et des règles de validation DHIS2 n\'apparaissent qu\'après « Évaluer sur les données » dans l\'onglet Fiabilité.</div>'}
+${(result.communs || []).map((c) => `<div style="border:1px solid #d0d7de;border-radius:6px;padding:8px 12px;margin:10px 0"><b>${e(c.titre)} : ${c.n} élément(s).</b> ${e(c.texte)}<br><span class="m">Action proposée : ${e(c.action)}</span></div>`).join('')}
 <h2>1. Éléments à traiter en priorité</h2>
 <table><tr><th>Verdict</th><th>Élément</th><th>Ce qui le signale</th><th>Action proposée</th></tr>
 ${rows.filter((r) => r.verdict !== 'aucun').map((r) => `<tr><td><span class="b" style="background:${col[r.verdict]}">${e(VERDICT[r.verdict])}</span></td><td>${e(r.name)}<div class="mono">${e(r.id)}</div></td><td><ul>${r.constats.map((c) => `<li>${e(c.nom)} <span class="m">(${e(c.sev)})</span></li>`).join('')}${r.donnees.map((x) => `<li>Données : ${e(x.nom)} <span class="m">(${x.violations.n} violation(s))</span></li>`).join('')}</ul></td><td><ul>${r.actions.filter((a) => a.t !== 'donnees').map((a) => `<li>${e(a.txt)}</li>`).join('')}</ul></td></tr>`).join('')}</table>
@@ -226,8 +231,8 @@ ${rows.filter((r) => r.verdict !== 'aucun').map((r) => `<tr><td><span class="b" 
 ${evalue ? `<p class="m">Période ${e(evalue.periodes)} · unités d'organisation ${e(evalue.ou)}</p>` : '<p class="m">Données non évaluées.</p>'}
 <table><tr><th>Élément</th><th>Règle violée</th><th>Violations</th><th>Exemples (formation · période)</th></tr>
 ${data.map((r) => r.donnees.map((x) => `<tr><td>${e(r.name)}</td><td>${e(x.nom)}${x.dhis ? ' <span class="m">(règle DHIS2)</span>' : ''}</td><td>${x.violations.n} / ${x.violations.compared}</td><td class="m">${e(x.violations.ouEx.join(' ; '))}</td></tr>`).join('')).join('') || '<tr><td colspan="4">Aucune violation relevée.</td></tr>'}</table>
-<h2>3. Vérifications manuelles</h2>
-<table><tr><th>Élément</th><th>À vérifier</th></tr>${manu.map((r) => `<tr><td>${e(r.name)}</td><td>${e(r.manuelles.join(' ; '))}</td></tr>`).join('') || '<tr><td colspan="2">Aucune.</td></tr>'}</table>
+<h2>3. Vérifications manuelles (par règle)</h2>
+${manuGroups.map((g) => `<details style="margin:4px 0"><summary><b>${e(g.nom)}</b> : ${g.els.length} élément(s)</summary><div class="m" style="margin:4px 0 8px 16px">${e(g.ce)}</div><ul>${g.els.map((x) => `<li>${e(x)}</li>`).join('')}</ul></details>`).join('') || '<p class="m">Aucune.</p>'}
 <h2>4. Règles proposées pour DHIS2 (${result.aCreer.length})</h2>
 <p class="m">Règles du dictionnaire que DHIS2 ne contient pas encore. Elles sont déjà contrôlées par l'extension ; les ajouter dans DHIS2 permettrait un contrôle à la saisie.</p>
 <table><tr><th>Règle</th><th>Expression (gauche opérateur droite)</th><th>Gravité</th><th>Éléments de la liste concernés</th></tr>
