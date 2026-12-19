@@ -303,6 +303,15 @@
         }
       } catch (e) { diag.push('Lecture des valeurs saisies impossible : ' + (e && e.message || e)); }
     }
+    if (!comptes.size && tous.length) {
+      const essai = async (nom, f) => { try { diag.push(nom + ' : ' + await f()); } catch (e) { diag.push(nom + ' : impossible (' + (e && e.message || e) + ')'); } };
+      await essai('Unités d\u2019organisation de l\u2019utilisateur', async () => { const m = await api('me.json?fields=organisationUnits[name,level],dataViewOrganisationUnits[name,level]'); const f = (l) => (l || []).map((o) => o.name + ' (niveau ' + o.level + ')').join(', ') || 'aucune'; return 'saisie : ' + f(m.organisationUnits) + ' ; consultation : ' + f(m.dataViewOrganisationUnits); });
+      await essai('Données non approuvées masquées dans analytics', async () => { const r = await api('systemSettings/keyHideUnapprovedDataInAnalytics'); return String(typeof r === 'object' ? JSON.stringify(r) : r); });
+      for (const ou of ['USER_ORGUNIT', 'USER_ORGUNIT_CHILDREN', 'LEVEL-' + cfg.niveaux.district]) {
+        await essai('Un élément, 5 dernières années, ' + ou, async () => { const r = await api('analytics.json?dimension=dx:' + tous[0] + '&dimension=pe:LAST_5_YEARS&dimension=ou:' + ou + '&skipMeta=true'); return (r.rows || []).length + ' ligne(s)'; });
+      }
+      await essai('Un élément, tous les centres, 5 dernières années', async () => { const r = await api('analytics.json?dimension=dx:' + tous[0] + '&dimension=pe:LAST_5_YEARS&dimension=ou:LEVEL-' + cfg.niveaux.formation + '&skipMeta=true'); return (r.rows || []).length + ' ligne(s)'; });
+    }
     // formations attendues par district et formulaire
     const attDistrict = (ds) => { const m = new Map(); (ctx.attendues.get(ds) || []).forEach((o) => { const d = ctx.district(o); if (d) m.set(d.id, (m.get(d.id) || 0) + 1); }); return m; };
     const attCache = new Map();
