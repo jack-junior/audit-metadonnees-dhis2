@@ -305,6 +305,7 @@
     }
     if (!comptes.size && tous.length) {
       const essai = async (nom, f) => { try { diag.push(nom + ' : ' + await f()); } catch (e) { diag.push(nom + ' : impossible (' + (e && e.message || e) + ')'); } };
+      await essai('Dernières exécutions de la génération des tables analytiques', async () => { const r = await api('jobConfigurations.json?filter=jobType:eq:ANALYTICS_TABLE&fields=name,lastExecuted,lastExecutedStatus&paging=false'); return (r.jobConfigurations || []).map((j) => (j.lastExecuted || '?') + ' : ' + (j.lastExecutedStatus || '?')).join(' ; ') || 'aucune tâche trouvée'; });
       await essai('Unités d\u2019organisation de l\u2019utilisateur', async () => { const m = await api('me.json?fields=organisationUnits[name,level],dataViewOrganisationUnits[name,level]'); const f = (l) => (l || []).map((o) => o.name + ' (niveau ' + o.level + ')').join(', ') || 'aucune'; return 'saisie : ' + f(m.organisationUnits) + ' ; consultation : ' + f(m.dataViewOrganisationUnits); });
       await essai('Données non approuvées masquées dans analytics', async () => { const r = await api('systemSettings/keyHideUnapprovedDataInAnalytics'); return String(typeof r === 'object' ? JSON.stringify(r) : r); });
       for (const ou of ['USER_ORGUNIT', 'USER_ORGUNIT_CHILDREN', 'LEVEL-' + cfg.niveaux.district]) {
