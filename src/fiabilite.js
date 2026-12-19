@@ -123,7 +123,7 @@
           if (!inExcel && !inExpr) return;
           const cov = covCache[r.id];
           const st = cov.exact.length ? 'couverte' : cov.proche.length ? 'proche' : 'absente';
-          const entry = { id: r.id, nom: r.nom, gravite: r.gravite, couverture: st, dhis: (cov.exact.concat(cov.proche)).map((v) => v.name || v.id) };
+          const entry = { id: r.id, nom: r.nom, gravite: r.gravite, couverture: st, couvertPar: (cov.exact.concat(cov.proche)).map((v) => v.name || v.id) };
           const vv = viol && viol[r.id];
           if (vv && !vv.erreur) entry.violations = { n: vv.n, compared: vv.compared, ouEx: vv.rows.slice(0, 5).map((x) => x.ouName + ' · ' + x.peName) };
           if (vv && vv.erreur) entry.erreur = vv.erreur;
@@ -189,53 +189,62 @@
       return res;
     },
 
-    toCsv(result, nameOf) {
-      const cols = [
-        { label: 'Verdict validité', get: (r) => VERDICT[r.verdict] }, { label: 'Élément', key: 'name' }, { label: 'Identifiant', key: 'id' },
-        { label: 'Identité et doublons', get: (r) => { const a = result.aud && result.aud.get(r.id); return a ? a.statut : ''; } },
-        { label: 'Détail identité', get: (r) => { const a = result.aud && result.aud.get(r.id); return a ? a.constats.map((c) => c.txt).join(' | ') : ''; } },
-        { label: 'Constats de configuration', get: (r) => r.constats.map((c) => c.nom + ' (' + c.sev + ')').join(' ; ') },
-        { label: 'Règles du dictionnaire', get: (r) => r.regles.map((x) => x.nom + (x.violations ? ' : ' + x.violations.n + ' violation(s)' : '')).join(' ; ') },
-        { label: 'Règles de validation DHIS2', get: (r) => r.dhisRegles.map((x) => x.nom + (x.violations ? ' : ' + x.violations.n + ' violation(s)' : '')).join(' ; ') },
-                { label: 'Vérifications manuelles', get: (r) => r.manuelles.join(' ; ') },
-        { label: 'Action proposée', get: (r) => r.actions.filter((a) => a.t !== 'donnees').map((a) => a.txt).join(' | ') },
-      ];
+    toCsv(result) {
+      const A = DHA.aud;
+      const res = result.res || result;
+      const fi = (r) => A.fiche(r, res, result.audit);
+      const cols = [{ label: 'Élément', key: 'name' }, { label: 'Identifiant', key: 'id' }];
+      A.VOLETS.forEach(([v, l]) => {
+        cols.push({ label: l + ' : statut', get: (r) => A.STATUT[fi(r)[v].statut] });
+        cols.push({ label: l + ' : détail', get: (r) => fi(r)[v].constats.concat((fi(r)[v].manuelles || []).map((m) => 'Manuel : ' + m)).join(' | ') });
+      });
+      cols.push({ label: 'Action proposée', get: (r) => r.actions.filter((a) => a.t !== 'donnees').map((a) => a.txt).join(' | ') });
       return DHA.toCsv(result.rows, cols);
     },
 
     toHtml(result, ctx) {
+      const A = DHA.aud;
       const e = (s) => String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-      const n = (v) => result.rows.filter((r) => r.verdict === v).length;
-      const col = { nonfiable: '#cf222e', averifier: '#bf8700', incomplet: '#57606a', aucun: '#1a7f37', introuvable: '#8250df' };
-      const rows = result.rows;
-      const evalue = ctx && ctx.evalue;
-      const cfg = rows.filter((r) => r.actions.some((a) => a.t === 'config'));
+      const col = { ok: '#1a7f37', attention: '#bf8700', alerte: '#cf222e', introuvable: '#8250df', nm: '#8c959f' };
+      const rows = result.rows, audit = result.audit || null;
+      const fiches = new Map(rows.map((r) => [r.id, A.fiche(r, result, audit)]));
+      const badge = (k) => `<span class="b" style="background:${col[k]}">${e(A.STATUT[k])}</span>`;
+      const nAl = (r) => A.VOLETS.filter(([v]) => fiches.get(r.id)[v].statut === 'alerte').length;
+      const nAt = (r) => A.VOLETS.filter(([v]) => fiches.get(r.id)[v].statut === 'attention').length;
+      const prio = rows.filter((r) => nAl(r) + nAt(r) > 0 || fiches.get(r.id).v1.statut === 'introuvable').sort((a, b) => nAl(b) - nAl(a) || nAt(b) - nAt(a) || String(a.name).localeCompare(String(b.name), 'fr'));
+      const tally = (v) => ['alerte', 'attention', 'ok', 'nm', 'introuvable'].map((k) => rows.filter((r) => fiches.get(r.id)[v].statut === k).length);
       const data = rows.filter((r) => r.donnees.length);
       const mg = {};
       rows.forEach((r) => r.manuelles.forEach((m) => { (mg[m] = mg[m] || { nom: m, ce: (EXCEL.manuelles[m] || {}).ce || '', els: [] }).els.push(r.name); }));
       const manuGroups = Object.values(mg).sort((a, b) => b.els.length - a.els.length);
-      return `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>Fiabilité des éléments de données</title><style>
-body{font:14px/1.45 system-ui,Segoe UI,Arial;margin:24px;color:#1f2328;max-width:1200px}h1{font-size:22px}h2{font-size:17px;margin-top:28px;border-bottom:1px solid #d0d7de;padding-bottom:4px}
-table{border-collapse:collapse;width:100%;margin:8px 0}th,td{border:1px solid #d0d7de;padding:5px 8px;vertical-align:top;text-align:left;font-size:13px}th{background:#f6f8fa}
-.k{display:inline-block;border:1px solid #d0d7de;border-radius:6px;padding:6px 12px;margin:0 8px 8px 0}.k b{display:block;font-size:20px}.b{display:inline-block;border-radius:10px;padding:1px 9px;font-size:12px;font-weight:600;color:#fff}.m{color:#57606a;font-size:12px}.mono{font-family:ui-monospace,Consolas,monospace;font-size:12px;color:#57606a}ul{margin:2px 0;padding-left:18px}</style></head><body>
-<h1>Fiabilité des éléments de données</h1>
-<p class="m">Instance : ${e(ctx && ctx.instance || '')} · Instantané : ${e(ctx && ctx.date || '')} · ${result.n} élément(s) analysé(s) · Rapport produit par l'extension d'audit (lecture seule)</p>
-<div>${['nonfiable', 'averifier', 'incomplet', 'aucun', 'introuvable'].map((v) => `<span class="k"><b style="color:${col[v]}">${n(v)}</b>${e(VERDICT[v])}</span>`).join('')}</div>
-<p class="m">Non fiable : constat de gravité haute ou règle impossible violée. À vérifier : constat de gravité moyenne ou règle pouvant avoir une explication légitime. Contrôles incomplets : règles applicables non évaluées sur les données.</p>
-${result.evalue ? '' : '<div style="border:1px solid #bf8700;background:#fff8c5;border-radius:6px;padding:8px 12px;margin:10px 0"><b>Règles non évaluées sur les données.</b> Ce rapport ne montre que la configuration des éléments. Les violations des règles du dictionnaire et des règles de validation DHIS2 n\'apparaissent qu\'après « Évaluer sur les données » dans l\'onglet Fiabilité.</div>'}
-${(result.communs || []).map((c) => `<div style="border:1px solid #d0d7de;border-radius:6px;padding:8px 12px;margin:10px 0"><b>${e(c.titre)} : ${c.n} élément(s).</b> ${e(c.texte)}<br><span class="m">Action proposée : ${e(c.action)}</span></div>`).join('')}
-<h2>1. Éléments à traiter en priorité</h2>
-<table><tr><th>Verdict</th><th>Élément</th><th>Ce qui le signale</th><th>Action proposée</th></tr>
-${rows.filter((r) => r.verdict !== 'aucun').map((r) => `<tr><td><span class="b" style="background:${col[r.verdict]}">${e(VERDICT[r.verdict])}</span></td><td>${e(r.name)}<div class="mono">${e(r.id)}</div></td><td><ul>${r.constats.map((c) => `<li>${e(c.nom)} <span class="m">(${e(c.sev)})</span></li>`).join('')}${r.donnees.map((x) => `<li>Données : ${e(x.nom)} <span class="m">(${x.violations.n} violation(s))</span></li>`).join('')}</ul></td><td><ul>${r.actions.filter((a) => a.t !== 'donnees').map((a) => `<li>${e(a.txt)}</li>`).join('')}</ul></td></tr>`).join('')}</table>
-<h2>2. Problèmes de données</h2>
-${evalue ? `<p class="m">Période ${e(evalue.periodes)} · unités d'organisation ${e(evalue.ou)}</p>` : '<p class="m">Données non évaluées.</p>'}
-<table><tr><th>Élément</th><th>Règle violée</th><th>Violations</th><th>Exemples (formation · période)</th></tr>
-${data.map((r) => r.donnees.map((x) => `<tr><td>${e(r.name)}</td><td>${e(x.nom)}${x.dhis ? ' <span class="m">(règle DHIS2)</span>' : ''}</td><td>${x.violations.n} / ${x.violations.compared}</td><td class="m">${e(x.violations.ouEx.join(' ; '))}</td></tr>`).join('')).join('') || '<tr><td colspan="4">Aucune violation relevée.</td></tr>'}</table>
-<h2>3. Vérifications manuelles (par règle)</h2>
+      const comp = audit ? [...audit.completude.entries()] : [];
+      return `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>Audit des éléments de données</title><style>
+body{font:14px/1.45 system-ui,Segoe UI,Arial;margin:24px;color:#1f2328;max-width:1300px}h1{font-size:22px}h2{font-size:17px;margin-top:28px;border-bottom:1px solid #d0d7de;padding-bottom:4px}
+table{border-collapse:collapse;width:100%;margin:8px 0}th,td{border:1px solid #d0d7de;padding:5px 8px;vertical-align:top;text-align:left;font-size:13px}th{background:#f6f8fa}td.n,th.n{text-align:right}
+.b{display:inline-block;border-radius:10px;padding:1px 9px;font-size:12px;font-weight:600;color:#fff}.m{color:#57606a;font-size:12px}.mono{font-family:ui-monospace,Consolas,monospace;font-size:12px;color:#57606a}ul{margin:2px 0;padding-left:18px}.box{border:1px solid #d0d7de;border-radius:6px;padding:8px 12px;margin:10px 0}.warn{border-color:#bf8700;background:#fff8c5}</style></head><body>
+<h1>Audit des éléments de données</h1>
+<p class="m">Instance : ${e(ctx && ctx.instance || '')} · Instantané : ${e(ctx && ctx.date || '')} · ${result.n} élément(s)${audit ? ' · Période auditée : ' + e(audit.cfg.debut) + ' à ' + e(audit.cfg.fin) : ''}</p>
+${audit ? '' : '<div class="box warn"><b>Audit sur les données non lancé.</b> Seul le volet 1 (identité et doublons) est mesuré.</div>'}
+${audit && audit.erreurs.length ? `<div class="box warn"><b>Parties non lues :</b><ul>${audit.erreurs.map((x) => `<li>${e(x)}</li>`).join('')}</ul></div>` : ''}
+<table><tr><th>Volet</th><th class="n">Alerte</th><th class="n">Attention</th><th class="n">OK</th><th class="n">Non mesuré</th><th class="n">Introuvable</th></tr>
+${A.VOLETS.map(([v, l]) => `<tr><td>${e(l)}</td>${tally(v).map((n) => `<td class="n">${n}</td>`).join('')}</tr>`).join('')}</table>
+${(result.communs || []).map((c) => `<div class="box"><b>${e(c.titre)} : ${c.n} élément(s).</b> ${e(c.texte)}<br><span class="m">Action proposée : ${e(c.action)}</span></div>`).join('')}
+<h2>1. Éléments à traiter en priorité (${prio.length})</h2>
+<table><tr><th>Élément</th>${A.VOLETS.map(([, l]) => `<th>${e(l)}</th>`).join('')}</tr>
+${prio.map((r) => { const f = fiches.get(r.id); return `<tr><td>${e(r.name || '(introuvable)')}<div class="mono">${e(r.id)}</div></td>${A.VOLETS.map(([v]) => `<td>${badge(f[v].statut)}<ul>${f[v].constats.map((c) => `<li>${e(c)}</li>`).join('')}</ul></td>`).join('')}</tr>`; }).join('') || `<tr><td colspan="6">Aucun élément en alerte ou en attention.</td></tr>`}</table>
+<h2>2. Complétude par centre</h2>
+${comp.length ? comp.map(([ds, c]) => c.nm ? `<div class="box"><b>${e(ds)}</b> : non mesuré${c.erreur ? ' (' + e(c.erreur) + ')' : ''}</div>` : `<div class="box"><b>${e(c.nom)}</b> ${badge(c.statut)}<br>${Math.round((c.taux || 0) * 100)} % des rapports attendus reçus (${e(c.fenetre)}), ${c.attendues} formation(s) attendues.
+<details><summary>${c.silencieuses.length} formation(s) sans aucun rapport</summary><ul>${c.silencieuses.map((o) => `<li>${e(o.name)} <span class="m">${e(o.district)}</span></li>`).join('')}</ul></details>
+<details><summary>${c.irregulieres.length} formation(s) irrégulières (moins de la moitié des mois)</summary><ul>${c.irregulieres.map((o) => `<li>${e(o.name)} <span class="m">${e(o.district)} · ${o.n} mois sur ${c.mois}</span></li>`).join('')}</ul></details></div>`).join('') : '<p class="m">Non mesuré.</p>'}
+<h2>3. Valeurs qui violent les règles</h2>
+${result.evalue ? `<p class="m">Période ${e(ctx && ctx.evalue && ctx.evalue.periodes || '')} · unités d'organisation ${e(ctx && ctx.evalue && ctx.evalue.ou || '')}</p>` : '<p class="m">Non évalué.</p>'}
+<table><tr><th>Élément</th><th>Règle violée</th><th>Violations</th><th>Exemples (unité · période)</th></tr>
+${data.map((r) => r.donnees.map((x) => `<tr><td>${e(r.name)}</td><td>${e(x.nom)}${x.dhis === true ? ' <span class="m">(règle DHIS2)</span>' : ''}</td><td>${x.violations.n} / ${x.violations.compared}</td><td class="m">${e(x.violations.ouEx.join(' ; '))}</td></tr>`).join('')).join('') || '<tr><td colspan="4">Aucune violation relevée.</td></tr>'}</table>
+<h2>4. Vérifications manuelles (par règle)</h2>
 ${manuGroups.map((g) => `<details style="margin:4px 0"><summary><b>${e(g.nom)}</b> : ${g.els.length} élément(s)</summary><div class="m" style="margin:4px 0 8px 16px">${e(g.ce)}</div><ul>${g.els.map((x) => `<li>${e(x)}</li>`).join('')}</ul></details>`).join('') || '<p class="m">Aucune.</p>'}
-<h2>4. Règles proposées pour DHIS2 (${result.aCreer.length})</h2>
+<h2>5. Règles proposées pour DHIS2 (${result.aCreer.length})</h2>
 <p class="m">Règles du dictionnaire que DHIS2 ne contient pas encore. Elles sont déjà contrôlées par l'extension ; les ajouter dans DHIS2 permettrait un contrôle à la saisie.</p>
-<table><tr><th>Règle</th><th>Expression (gauche opérateur droite)</th><th>Gravité</th><th>Éléments de la liste concernés</th></tr>
+<table><tr><th>Règle</th><th>Expression</th><th>Gravité</th><th>Éléments de la liste concernés</th></tr>
 ${result.aCreer.map((x) => `<tr><td>${e(x.nom)}<div class="mono">${e(x.id)}</div>${x.note ? `<div class="m">${e(x.note)}</div>` : ''}</td><td>${e(x.texte)}<div class="mono">${e(x.gauche)} ${e(x.op)} ${e(x.droite)}</div></td><td>${x.gravite === 'nonfiable' ? 'Impossible' : 'À vérifier'}</td><td class="m">${e(x.elements.length)}</td></tr>`).join('') || '<tr><td colspan="4">Aucune règle manquante.</td></tr>'}</table>
 </body></html>`;
     },

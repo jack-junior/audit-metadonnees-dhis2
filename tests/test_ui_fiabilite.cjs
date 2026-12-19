@@ -3,7 +3,7 @@ const { JSDOM } = require('jsdom');
 const fs = require('fs'), path = require('path');
 const dom = new JSDOM('<!doctype html><div id="app"></div>', { runScripts: 'outside-only', url: 'https://dhis.test/dhis-web-x/' });
 const w = dom.window;
-['engine.js', 'fiabilite.js', 'audit_elements.js', 'ui.js'].forEach((f) => w.eval(fs.readFileSync(path.join(__dirname, '../src', f), 'utf8')));
+['engine.js', 'audit_elements.js', 'fiabilite.js', 'ui.js'].forEach((f) => w.eval(fs.readFileSync(path.join(__dirname, '../src', f), 'utf8')));
 const DHA = w.DHA;
 const de = (id, name, extra) => Object.assign({ id, name, domainType: 'AGGREGATE', valueType: 'INTEGER', aggregationType: 'SUM', zeroIsSignificant: true, dataSetElements: [{ dataSet: { id: 'DS1' } }] }, extra);
 const E = DHA.EMPTY_DATA;
@@ -30,7 +30,13 @@ const api = async () => ({ headers: [{ name: 'dx' }, { name: 'pe' }, { name: 'ou
   ctl.state.fia.res = null; ctl.go('fia');
   const r = ctl.state.fia.res.rows.find((x) => x.id === 'qHcOJpFYXlI');
   if (r.verdict !== 'nonfiable') throw new Error('Violation CPN4+ > CPN1 non détectée : ' + r.verdict);
-  const html = DHA.fiab.toHtml(ctl.state.fia.res, { evalue: { periodes: 'x', ou: 'y' } });
+  // bouton « Lancer l'audit » : doit aller au bout sans exception et remplir l'audit
+  root.querySelector('button[data-a="fialance"]').click();
+  for (let i = 0; i < 50 && !ctl.state.fia.audit; i++) await new Promise((x) => setTimeout(x, 20));
+  if (!ctl.state.fia.audit) throw new Error('Audit non terminé : ' + ctl.state.fia.prog);
+  await new Promise((x) => setTimeout(x, 100));
+  if (!/Audit terminé/.test(ctl.state.fia.prog)) throw new Error('État final inattendu : ' + ctl.state.fia.prog);
+  const html = DHA.fiab.toHtml(Object.assign({ audit: ctl.state.fia.audit }, ctl.state.fia.res), { evalue: { periodes: 'x', ou: 'y' } });
   if (!html.includes('1 / 1')) throw new Error('Violation absente du rapport');
   if (!r.dhisRegles.length || r.dhisRegles[0].violations.n !== 1) throw new Error('Violation de la règle DHIS2 non retenue');
   if (html.includes('Méthode et limites')) throw new Error('Section limites encore présente');

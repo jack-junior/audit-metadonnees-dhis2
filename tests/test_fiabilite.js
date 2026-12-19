@@ -1,5 +1,6 @@
 const assert = require('assert');
 const DHA = require('../src/engine.js');
+require('../src/audit_elements.js');
 require('../src/fiabilite.js');
 const F = DHA.fiab;
 
@@ -52,5 +53,5 @@ const rz = F.run({ data: { dataElements: [de('lYTVXhlDfJe', 'Audités', { zeroIs
 assert.strictEqual(rz.communs.length, 1);
 assert.strictEqual(rz.rows[0].constats.length, 0);
 assert.strictEqual(rz.evalue, false);
-assert.ok(F.toHtml(rz, {}).includes('Règles non évaluées sur les données'));
+assert.ok(F.toHtml(rz, {}).includes('Audit sur les données non lancé'));
 console.log('tests fiabilite : ok');
