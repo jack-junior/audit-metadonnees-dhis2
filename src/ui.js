@@ -936,7 +936,7 @@
           <label class="small">Niveau district <input type="text" data-f="fiand" value="${esc(S.fia.nd || DHA.aud.niveaux(S.snap).district)}" style="width:50px"></label>
           <label class="small">Niveau formation sanitaire <input type="text" data-f="fianf" value="${esc(S.fia.nf || DHA.aud.niveaux(S.snap).formation)}" style="width:50px"></label>
           <button class="b p" data-a="fialance" ${S.fia.busy ? 'disabled' : ''}>${S.fia.busy ? 'Audit en cours…' : "Lancer l'audit"}</button></div>
-          <div class="small muted" id="fiaprog">${esc(S.fia.prog || (au ? 'Audit terminé.' : 'Lecture seule. Mettre le même niveau aux deux champs pour un audit au niveau des formations sanitaires.'))}</div>
+          <div class="small muted" id="fiaprog">${esc(S.fia.prog || (au ? 'Audit terminé.' : 'Les valeurs sont lues par district (niveau ' + (S.fia.nd || DHA.aud.niveaux(S.snap).district) + '). Les listes de centres se font au niveau des formations sanitaires (niveau ' + (S.fia.nf || DHA.aud.niveaux(S.snap).formation) + '). Ces niveaux sont reconnus automatiquement : ne les changer que s\'ils sont faux.'))}</div>
           ${au && au.erreurs.length ? `<div class="warn"><b>Parties non lues :</b><ul class="l">${au.erreurs.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
         </div>
         ${au ? `<div class="row">
