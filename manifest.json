@@ -11,7 +11,7 @@
   "content_scripts": [
     {
       "matches": ["https://*/*dhis-web-*"],
-      "js": ["src/engine.js", "src/audit_elements.js", "src/fiabilite.js", "src/audit_synthese.js", "src/ui.js", "content.js"],
+      "js": ["src/engine.js", "src/lecture_directe.js", "src/audit_elements.js", "src/fiabilite.js", "src/audit_synthese.js", "src/ui.js", "content.js"],
       "run_at": "document_idle"
     }
   ]

@@ -249,7 +249,7 @@ details.el{border-bottom:1px solid var(--l)}details.el>summary{cursor:pointer;li
 .qa{display:grid;grid-template-columns:1fr 1fr;padding:0 10px 14px;background:#fafbfc}.qa>div{padding:10px 14px;border:1px solid var(--l);margin:-1px 0 0 -1px;background:#fff}.qa h4{margin:0 0 3px;font-size:12px;color:var(--m);font-weight:600}.qa p{margin:0 0 3px;font-size:13px}
 table{border-collapse:collapse;width:100%;font-size:12px;margin:4px 0}th{background:var(--bg);text-align:left}th,td{border-bottom:1px solid var(--l);padding:5px 8px}details:not(.el){margin:4px 0}details:not(.el)>summary{cursor:pointer}</style></head><body><div class="page">
 <h1>Fiabilité des éléments de données</h1>
-<div class="meta">${esc(ctx && ctx.instance || '')} · Période : ${esc(libMois(debut))} à ${esc(libMois(fin))} · ${lignes.length} éléments · ${esc(ctx && ctx.date || '')}</div>
+<div class="meta">${esc(ctx && ctx.instance || '')} · Période : ${esc(libMois(debut))} à ${esc(libMois(fin))} · ${lignes.length} éléments · ${esc(ctx && ctx.date || '')}${env.audit.mode === 'direct' ? ' · Source : valeurs saisies (lecture directe)' : ''}</div>
 <div class="synth"><div><b style="color:var(--ok)">${n('utilisable')}</b><span>utilisables</span></div><div><b style="color:var(--re)">${n('reserves')}</b><span>utilisables avec réserves</span></div><div><b style="color:var(--no)">${n('non')}</b><span>non utilisables sur cette période</span></div></div>
 <div class="barre"><i style="width:${n('utilisable') / tot * 100}%;background:var(--ok)"></i><i style="width:${n('reserves') / tot * 100}%;background:#d9a441"></i><i style="width:${n('non') / tot * 100}%;background:var(--no)"></i></div>
 ${env.audit.erreurs.length ? `<p class="aide">Parties non lues : ${esc(env.audit.erreurs.join(' ; '))}</p>` : ''}

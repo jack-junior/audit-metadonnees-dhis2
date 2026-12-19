@@ -3,7 +3,7 @@ const { JSDOM } = require('jsdom');
 const fs = require('fs'), path = require('path');
 const dom = new JSDOM('<!doctype html><div id="app"></div>', { runScripts: 'outside-only', url: 'https://dhis.test/dhis-web-x/' });
 const w = dom.window;
-['engine.js', 'audit_elements.js', 'fiabilite.js', 'audit_synthese.js', 'ui.js'].forEach((f) => w.eval(fs.readFileSync(path.join(__dirname, '../src', f), 'utf8')));
+['engine.js', 'lecture_directe.js', 'audit_elements.js', 'fiabilite.js', 'audit_synthese.js', 'ui.js'].forEach((f) => w.eval(fs.readFileSync(path.join(__dirname, '../src', f), 'utf8')));
 const DHA = w.DHA;
 const de = (id, name, extra) => Object.assign({ id, name, domainType: 'AGGREGATE', valueType: 'INTEGER', aggregationType: 'SUM', zeroIsSignificant: true, dataSetElements: [{ dataSet: { id: 'DS1' } }] }, extra);
 const E = DHA.EMPTY_DATA;

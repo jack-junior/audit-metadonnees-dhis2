@@ -936,6 +936,7 @@
           <label class="small">Fin <input type="text" data-f="fiafin" value="${esc(S.fia.fin || DHA.aud.moisPrecedent())}" style="width:80px"></label>
           <label class="small">Niveau district <input type="text" data-f="fiand" value="${esc(S.fia.nd || DHA.aud.niveaux(S.snap).district)}" style="width:50px"></label>
           <label class="small">Niveau formation sanitaire <input type="text" data-f="fianf" value="${esc(S.fia.nf || DHA.aud.niveaux(S.snap).formation)}" style="width:50px"></label>
+          <label class="small">Source des valeurs <select data-f="fiasrc"><option value="auto" ${(S.fia.source || 'auto') === 'auto' ? 'selected' : ''}>Automatique</option><option value="analytics" ${S.fia.source === 'analytics' ? 'selected' : ''}>Tables analytiques</option><option value="direct" ${S.fia.source === 'direct' ? 'selected' : ''}>Valeurs saisies (lecture directe)</option></select></label>
           <button class="b p" data-a="fialance" ${S.fia.busy ? 'disabled' : ''}>${S.fia.busy ? 'Audit en cours…' : "Lancer l'audit"}</button></div>
           <div class="small muted" id="fiaprog">${esc(S.fia.prog || (au ? 'Audit terminé.' : 'Les valeurs sont lues par district (niveau ' + (S.fia.nd || DHA.aud.niveaux(S.snap).district) + '). Les listes de centres se font au niveau des formations sanitaires (niveau ' + (S.fia.nf || DHA.aud.niveaux(S.snap).formation) + '). Ces niveaux sont reconnus automatiquement : ne les changer que s\'ils sont faux.'))}</div>
           ${au && au.erreurs.length ? `<div class="warn"><b>Parties non lues :</b><ul class="l">${au.erreurs.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
@@ -1006,8 +1007,8 @@
       ch.busy = kind; ch.prog = ''; drawFia();
       try {
         const say = (t) => { ch.prog = t; const e = box.querySelector('[data-a="fiacm"][data-v="' + id + '"]'); if (e && e.nextElementSibling) e.nextElementSibling.textContent = t; };
-        if (kind === 'cm') ch.centresMois = await DHA.synth.centresMois(opt.api, env, id, d, f, say);
-        else ch.centresElement = await DHA.synth.centresElement(opt.api, env, id, d, f, say);
+        if (kind === 'cm') ch.centresMois = await DHA.synth.centresMois(S.fia.apiLue || opt.api, env, id, d, f, say);
+        else ch.centresElement = await DHA.synth.centresElement(S.fia.apiLue || opt.api, env, id, d, f, say);
       } catch (err) { ch.prog = 'Lecture interrompue : ' + (err && err.message ? err.message : err); }
       ch.busy = false; drawFia();
     }
@@ -1608,11 +1609,20 @@
         try {
           const nv = DHA.aud.niveaux(S.snap);
           const cfg = { debut: S.fia.debut || '202301', fin: S.fia.fin || DHA.aud.moisPrecedent(), niveaux: { formation: Number(S.fia.nf) || nv.formation, district: Number(S.fia.nd) || nv.district } };
-          S.fia.audit = await DHA.aud.audite(opt.api, S.snap, S.fia.ids, cfg, say);
+          const an = []; for (let y = +cfg.debut.slice(0, 4); y <= +cfg.fin.slice(0, 4); y++) an.push(y);
+          const src = S.fia.source || 'auto';
+          let apiL = opt.api, mode = 'analytics';
+          if (src === 'direct' || (src === 'auto' && await DHA.direct.analytiqueVide(opt.api, S.fia.ids, an.slice(-3)))) {
+            apiL = DHA.direct.creer(opt.api, S.snap, { tous: S.fia.ids, onProgress: say }); mode = 'direct';
+            say('Les tables analytiques sont vides : lecture directe des valeurs saisies (plus lente).');
+          }
+          S.fia.apiLue = apiL; S.fia.mode = mode;
+          S.fia.audit = await DHA.aud.audite(apiL, S.snap, S.fia.ids, cfg, say);
+          S.fia.audit.mode = mode;
           say('Validité : évaluation des règles');
-          S.fia.viol = await DHA.fiab.evalues(opt.api, S.fia.ids, cfg.debut + ':' + cfg.fin, 'LEVEL-' + cfg.niveaux.district, (k, n, nom) => say(`Validité : règle ${k + 1} sur ${n} (${nom})`), S.snap, { mois: S.fia.audit.mois, nUnites: [...S.snap.data.organisationUnits].filter((o) => o.level === cfg.niveaux.district).length });
+          S.fia.viol = await DHA.fiab.evalues(S.fia.apiLue, S.fia.ids, cfg.debut + ':' + cfg.fin, 'LEVEL-' + cfg.niveaux.district, (k, n, nom) => say(`Validité : règle ${k + 1} sur ${n} (${nom})`), S.snap, { mois: S.fia.audit.mois, nUnites: [...S.snap.data.organisationUnits].filter((o) => o.level === cfg.niveaux.district).length });
           S.fia.pe = cfg.debut + ':' + cfg.fin; S.fia.ou = 'LEVEL-' + cfg.niveaux.district;
-          S.fia.prog = 'Audit terminé.';
+          S.fia.prog = 'Audit terminé' + (S.fia.mode === 'direct' ? ' (lecture directe des valeurs saisies).' : '.');
         } catch (err) { S.fia.prog = 'Audit interrompu : ' + (err && err.message ? err.message : err); }
         S.fia.busy = false; S.fia.res = null; render();
       }
@@ -1682,6 +1692,7 @@
       if (f === 'sevsel') { S.f.sev = t.value; S.f.page = 0; if (S.f.rule && t.value && (S.stats.find((s) => s.id === S.f.rule) || {}).gravite !== t.value) S.f.rule = ''; render(); return; }
       if (f === 'rulesel') { S.f.rule = t.value; S.f.page = 0; drawFindSide(); drawFindings(); return; }
       if (f === 'tgtuse') { S.tgt.use = t.value; drawTgt(); return; }
+      if (f === 'fiasrc') { S.fia.source = t.value; return; }
       if (f === 'fiav') { S.fia.v = t.value; drawFia(); return; }
       if (f === 'fiapd' || f === 'fiapf') { S.fia[f === 'fiapd' ? 'pd' : 'pf'] = t.value; S.fia.charges = {}; drawFia(); return; }
       if (a === 'fiafile' && t.files[0]) {
