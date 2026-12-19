@@ -886,7 +886,7 @@
           <input type="search" data-f="tgtq" placeholder="Rechercher un nom ou un identifiant" value="${esc(S.tgt.q)}" class="grow" style="min-width:240px">
         </div>
         <div id="tres"></div>
-        <details class="card" style="margin-top:12px"><summary>Remplacer la liste</summary>${loader}</details>`;
+        <details class="card" style="margin-top:12px"><summary>Remplacer la liste</summary>${loader.replace('<h2>Remplacer la liste</h2>', '')}</details>`;
     }
 
 
@@ -931,6 +931,7 @@
       const [pd, pf] = au ? fiaPeriode() : ['', ''];
       return `${msg}
         <div class="card"><h2>Audit des éléments de données</h2>
+          <div class="small" style="margin-bottom:6px"><b>${S.fia.ids.length.toLocaleString('fr-FR')} élément(s) dans la liste.</b> Pour en charger une autre, utiliser « Remplacer la liste » en bas de page.</div>
           <div class="row"><label class="small">Début <input type="text" data-f="fiadeb" value="${esc(S.fia.debut)}" style="width:80px" placeholder="202301"></label>
           <label class="small">Fin <input type="text" data-f="fiafin" value="${esc(S.fia.fin || DHA.aud.moisPrecedent())}" style="width:80px"></label>
           <label class="small">Niveau district <input type="text" data-f="fiand" value="${esc(S.fia.nd || DHA.aud.niveaux(S.snap).district)}" style="width:50px"></label>
@@ -948,7 +949,7 @@
           <button class="b" data-a="fiacsv">Tableau (CSV)</button>
         </div>` : ''}
         <div id="fiares"></div>
-        <details class="card" style="margin-top:12px"><summary>Remplacer la liste</summary>${loader}</details>`;
+        <details class="card" style="margin-top:12px"><summary>Remplacer la liste</summary>${loader.replace('<h2>Remplacer la liste</h2>', '')}</details>`;
     }
     function fiaTable(cols, rows, max) {
       const part = rows.slice(0, max || 300);
