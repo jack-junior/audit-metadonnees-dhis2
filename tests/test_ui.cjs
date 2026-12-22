@@ -1,7 +1,7 @@
-const { JSDOM } = require('/tmp/jt/node_modules/jsdom');
+const { JSDOM } = require('jsdom');
 const fs = require('fs'), path = require('path'), assert = require('assert');
 const root = path.join(__dirname, '..');
-const dom = new JSDOM('<!doctype html><div id="app"></div>', { runScripts: 'outside-only', url: 'https://dhis.test/dhis/dhis-web-x/', pretendToBeVisual: true });
+const dom = new JSDOM('<!doctype html><div id="app"></div>', { runScripts: 'outside-only', url: 'https://togo.dhis2.org/dhis/dhis-web-x/', pretendToBeVisual: true });
 const w = dom.window;
 let downloads = [];
 w.URL.createObjectURL = (b) => { downloads.push(b); return 'blob:x'; };

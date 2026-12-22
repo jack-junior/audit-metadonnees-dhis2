@@ -416,8 +416,9 @@
       const i = S.upd;
       if (!i || S.updHidden) return '';
       const notes = Array.isArray(i.notes) && i.notes.length ? `<ul class="l" style="margin:4px 0 0">${i.notes.slice(0, 6).map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : '';
-      const link = i.download && /^https:\/\//.test(i.download) ? `<a class="b p" href="${esc(i.download)}" target="_blank" rel="noopener">Télécharger la nouvelle version</a>` : '';
-      return `<div class="warn" style="margin:8px 12px"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span><b>Une nouvelle version de l'outil est disponible</b> (${esc(i.version)}, installée : ${esc(DHA.VERSION)}).</span><span class="sp"></span>${link}<button class="b" data-a="updhide">Plus tard</button></div>${notes}<div class="small" style="margin-top:6px"><b>Pour mettre à jour</b> (compter une minute) :<ol class="l" style="margin:2px 0 0 18px;padding:0"><li>Télécharger le fichier zip de la nouvelle version (bouton ci-dessus) et l'extraire.</li><li>Copier tout son contenu dans le dossier actuel de l'extension, en remplaçant les fichiers existants. Ne pas changer ce dossier de place, sinon vos règles enregistrées ne seront plus retrouvées.</li><li>Ouvrir <span class="mono">chrome://extensions</span> et cliquer sur l'icône d'actualisation de la carte « Audit des métadonnées DHIS2 ».</li><li>Actualiser la page DHIS2.</li></ol></div></div>`;
+      const auto = i.paquet && opt.ouvrirMaj;
+      const link = auto ? '<button class="b p" data-a="updgo">Mettre à jour</button>' : i.download && /^https:\/\//.test(i.download) ? `<a class="b p" href="${esc(i.download)}" target="_blank" rel="noopener">Télécharger la nouvelle version</a>` : '';
+      return `<div class="warn" style="margin:8px 12px"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span><b>Une nouvelle version de l'outil est disponible</b> (${esc(i.version)}, installée : ${esc(DHA.VERSION)}).</span><span class="sp"></span>${link}<button class="b" data-a="updhide">Plus tard</button></div>${notes}${auto ? '<div class="small" style="margin-top:6px">La mise à jour s\'ouvre dans un nouvel onglet : l\'extension remplace elle-même ses fichiers, puis se recharge. Enregistrez votre travail avant de continuer.</div></div>' : `<div class="small" style="margin-top:6px"><b>Pour mettre à jour</b> (compter une minute) :<ol class="l" style="margin:2px 0 0 18px;padding:0"><li>Télécharger le fichier zip de la nouvelle version (bouton ci-dessus) et l'extraire.</li><li>Copier tout son contenu dans le dossier actuel de l'extension, en remplaçant les fichiers existants. Ne pas changer ce dossier de place, sinon vos règles enregistrées ne seront plus retrouvées.</li><li>Ouvrir <span class="mono">chrome://extensions</span> et cliquer sur l'icône d'actualisation de la carte « Audit des métadonnées DHIS2 ».</li><li>Actualiser la page DHIS2.</li></ol></div></div>`}`;
     }
     if (opt.checkUpdate) {
       opt.checkUpdate().then((i) => { if (i && i.version && verGt(i.version, DHA.VERSION)) { S.upd = i; render(); } }).catch(() => {});
@@ -1647,6 +1648,7 @@
       const v = t.dataset.v;
       if (a === 'tab') { S.tab = v; S.msg = null; S.plan.note = null; S.tgt.msg = null; render(); }
       else if (a === 'close') opt.onClose && opt.onClose();
+      else if (a === 'updgo') opt.ouvrirMaj();
       else if (a === 'updhide') { S.updHidden = true; render(); }
       else if (a === 'extract') extract();
       else if (a === 'save') download(`instantane_dhis2_${stamp()}.json`, JSON.stringify(S.snap), 'application/json');

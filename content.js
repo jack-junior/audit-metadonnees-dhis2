@@ -1,6 +1,7 @@
 /*
- * Extension « Audit des métadonnées DHIS2 » : injection dans les pages de DHIS2.
- * Bouton discret en bas à droite ou icône de la barre d'outils ouvrent le panneau.
+ * Extension « Audit des métadonnées DHIS2 » : panneau dans la page de DHIS2.
+ * Chargé au clic sur l'icône de la barre d'outils, sur tout DHIS2 quelle que soit son adresse.
+ * Sur les adresses habituelles de DHIS2, un bouton discret est aussi proposé en bas à droite.
  * L'outil lit DHIS2 avec la session de la personne connectée (même origine), en GET seulement.
  */
 (function () {
@@ -8,13 +9,14 @@
   if (window.top !== window) return; // pas dans les cadres internes
   if (document.getElementById('dha-host')) return;
 
-  // Chemin de contexte de DHIS2, par exemple « /dhis »
-  const base = location.pathname.split('/dhis-web-')[0].replace(/\/$/, '');
-  const apiBase = location.origin + base;
+  // Adresse de DHIS2, par exemple « https://exemple.org/dhis » : confirmée par DHIS2 avant l'ouverture du panneau
+  let apiBase = '';
+  const EXPIREE = 'HTTP 401 : session DHIS2 expirée. Reconnectez-vous à DHIS2 dans un autre onglet, puis relancez la lecture.';
 
   // délai maximal de 3 minutes : une réponse bloquée ne doit pas figer l'outil
   const api = (p) =>
     fetch(apiBase + '/api/' + p, { method: 'GET', credentials: 'same-origin', headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(180000) }).then(async (r) => {
+      if (r.status === 401 || window.DHA_PAGE.versConnexion(r)) throw new Error(EXPIREE);
       if (!r.ok) {
         let m = '';
         try { const j = await r.json(); m = j.message || j.httpStatus || ''; } catch (e) { /* corps illisible */ }
@@ -28,6 +30,7 @@
     const c = new AbortController(), t = setTimeout(() => c.abort(), delai || 30000);
     try {
       const r = await fetch(apiBase + '/api/' + p, { method: 'GET', credentials: 'same-origin', headers: { Accept: 'application/csv' }, signal: c.signal });
+      if (r.status === 401 || window.DHA_PAGE.versConnexion(r)) throw new Error(EXPIREE);
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return await r.text();
     } catch (e) { throw c.signal.aborted ? new Error('réponse trop lente') : e; } finally { clearTimeout(t); }
@@ -51,8 +54,15 @@
   const pan = sr.querySelector('.pan');
   let mounted = false;
 
-  function open() {
-    if (!mounted) {
+  async function open() {
+    if (mounted) window.DHA_PAGE.verifierSession().catch(() => {});
+    else {
+      if (btn.disabled) return;
+      btn.disabled = true;
+      let r;
+      try { r = await window.DHA_PAGE.verifier(); } finally { btn.disabled = false; }
+      if (r.etat !== 'ok') return; // le message est affiché dans la page
+      apiBase = r.base;
       mounted = true;
       const inner = document.createElement('div');
       inner.style.cssText = 'height:100%';
@@ -60,7 +70,8 @@
       const checkUpdate = () => new Promise((res) => {
         try { chrome.runtime.sendMessage({ dha: 'checkUpdate' }, (r) => res(r && r.ok ? r.info : null)); } catch (e) { res(null); }
       });
-      window.DHA.mountUI(inner, { mode: 'dhis', api, baseUrl: apiBase, onClose: close, checkUpdate });
+      const ouvrirMaj = () => { try { chrome.runtime.sendMessage({ dha: 'ouvrirMaj' }); } catch (e) { window.DHA_PAGE.pagePerimee(); } };
+      window.DHA.mountUI(inner, { mode: 'dhis', api, baseUrl: apiBase, onClose: close, checkUpdate, ouvrirMaj });
     }
     pan.classList.add('on');
     btn.style.display = 'none';
@@ -71,9 +82,14 @@
   }
   btn.addEventListener('click', open);
   try {
-    chrome.runtime.onMessage.addListener((m) => { if (m && m.dha === 'toggle') (pan.classList.contains('on') ? close : open)(); });
+    chrome.runtime.onMessage.addListener((m, _, reply) => {
+      if (!m || (m.dha !== 'toggle' && m.dha !== 'ouvrir')) return;
+      if (m.dha === 'toggle' && pan.classList.contains('on')) close(); else open();
+      reply({ ok: true });
+    });
   } catch (e) { /* hors extension */ }
   // éviter que les raccourcis clavier de DHIS2 réagissent quand on tape dans le panneau
   ['keydown', 'keyup', 'keypress'].forEach((ev) => pan.addEventListener(ev, (e) => { e.stopPropagation(); if (ev === 'keydown' && e.key === 'Escape') close(); }));
   document.documentElement.appendChild(host);
+  window.DHA_PANNEAU = true;
 })();

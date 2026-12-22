@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mise à jour - Audit des métadonnées DHIS2</title>
+<link rel="icon" href="icons/icon32.png">
+<style>
+  body{margin:0;background:#f4f6f8;color:#1c2733;font:14px/1.5 system-ui,Arial,sans-serif}
+  main{max-width:680px;margin:0 auto;padding:28px 18px 48px}
+  header{display:flex;align-items:center;gap:12px;margin-bottom:18px}
+  p{margin:0 0 10px}
+  h1{font-size:19px;margin:0}h2{font-size:15px;margin:0 0 6px}
+  header p{margin:0}header p,.d{color:#52606d}
+  section{background:#fff;border:1px solid #cfd6de;border-radius:6px;padding:16px 18px;margin-bottom:14px}
+  ol,ul{margin:0 0 10px;padding-left:20px}
+  button,a.b{font:inherit;border:1px solid #b8c1cc;background:#fff;color:#1c2733;border-radius:5px;padding:7px 13px;cursor:pointer;text-decoration:none;display:inline-block}
+  button.p{background:#1d4f91;border-color:#1d4f91;color:#fff}
+  button:disabled{opacity:.55;cursor:default}
+  button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid #f2a93b;outline-offset:2px}
+  .l{display:flex;gap:8px;flex-wrap:wrap}
+  #etat{border-left:4px solid #1d4f91}#etat.ko{border-left-color:#b3261e}#etat.ok{border-left-color:#1e7d3c}
+  #etat p:last-child{margin:0}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <header><img src="icons/icon48.png" width="40" height="40" alt=""><div><h1>Mise à jour de l'extension</h1><p>Audit des métadonnées DHIS2, version installée : <b id="installee"></b></p></div></header>
+
+  <section id="etat" role="status" aria-live="polite" hidden><p id="message"></p><div class="l"><button class="p" id="restaurer" hidden>Remettre l'ancienne version</button><button class="p" id="recharger" hidden>Recharger l'extension</button></div></section>
+
+  <section>
+    <h2>Dossier de l'extension</h2>
+    <div id="sansDossier">
+      <p>À faire une seule fois : indiquez le dossier où l'extension est installée. Les mises à jour s'y feront ensuite d'un clic.</p>
+      <ol>
+        <li>Si vous ne savez plus où il se trouve, cliquez sur « Afficher son emplacement » : Chrome l'indique dans les détails de l'extension, à la ligne « Source ».</li>
+        <li>Cliquez sur « Indiquer le dossier » et choisissez le dossier qui contient le fichier manifest.json.</li>
+        <li>Acceptez la modification des fichiers quand Chrome la demande.</li>
+      </ol>
+    </div>
+    <p id="avecDossier" hidden>Dossier enregistré : <b id="nomDossier"></b></p>
+    <div class="l"><button class="p" id="choisir">Indiquer le dossier</button><button id="emplacement">Afficher son emplacement</button></div>
+  </section>
+
+  <section>
+    <h2>Nouvelle version</h2>
+    <p id="version">Recherche en cours…</p>
+    <ul id="notes"></ul>
+    <p class="d" id="avant" hidden></p>
+    <div class="l"><button class="p" id="installer" hidden>Mettre à jour</button><button id="verifier">Vérifier de nouveau</button></div>
+  </section>
+
+  <details>
+    <summary>Mettre à jour à la main</summary>
+    <ol>
+      <li><a id="manuel" target="_blank" rel="noopener" href="https://github.com/jack-junior/audit-metadonnees-dhis2/releases/latest">Télécharger le fichier zip de la nouvelle version</a> et l'extraire.</li>
+      <li>Copier tout son contenu dans le dossier actuel de l'extension, en remplaçant les fichiers. Ne pas changer ce dossier de place.</li>
+      <li>Dans la page des extensions de Chrome, cliquer sur l'icône d'actualisation de l'extension, puis actualiser DHIS2.</li>
+    </ol>
+  </details>
+</main>
+<script src="src/source.js"></script>
+<script src="src/maj.js"></script>
+<script src="src/maj_page.js"></script>
+</body>
+</html>
