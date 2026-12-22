@@ -6,7 +6,7 @@
 (function (g) {
   'use strict';
   const DHA = (g.DHA = g.DHA || {});
-  DHA.VERSION = '0.4.0';
+  DHA.VERSION = '0.7.0';
 
   /* ------------------------------------------------------------------ */
   /* 1. Extraction de l'instantané (GET seulement)                       */
@@ -253,6 +253,28 @@
       // usages "fonctionnels" : tout sauf l'appartenance à un formulaire
       usageCountNoForm: (id) => (usage.get(id) || []).filter((u) => u.t !== 'formulaire').length,
     };
+  };
+
+  /* Périmètre d'un formulaire : le formulaire, ses éléments, les indicateurs, règles de validation et
+     prédicteurs dont la formule les cite directement, et les unités d'organisation qui lui sont assignées. */
+  const PERIM = new Set(['indicateur (formule)', 'règle de validation', 'prédicteur']);
+  const SAISIE_NUM = new Set(['NUMBER', 'INTEGER', 'INTEGER_POSITIVE', 'INTEGER_NEGATIVE', 'INTEGER_ZERO_OR_POSITIVE', 'PERCENTAGE', 'UNIT_INTERVAL']);
+  DHA.elementsFormulaire = (snap, dsId) => {
+    const tous = ((snap.data && snap.data.dataElements) || []).filter((d) => d && (d.dataSetElements || []).some((x) => x && x.dataSet && x.dataSet.id === dsId));
+    const ids = tous.filter((d) => (!d.domainType || d.domainType === 'AGGREGATE') && (!d.valueType || SAISIE_NUM.has(d.valueType))).map((d) => d.id);
+    return { tous: tous.map((d) => d.id), numeriques: ids };
+  };
+  DHA.perimetreFormulaire = (snap, idx, dsId) => {
+    const out = new Set([dsId, ...DHA.elementsFormulaire(snap, dsId).tous]);
+    [...out].forEach((id) => (idx.usage.get(id) || []).forEach((u) => { if (PERIM.has(u.t)) out.add(u.id); }));
+    ((snap.data && snap.data.organisationUnits) || []).forEach((o) => { if (o && (o.dataSets || []).some((d) => d && d.id === dsId)) out.add(o.id); });
+    return out;
+  };
+  // Formulaires triés par nom, avec leur nombre d'éléments.
+  DHA.listeFormulaires = (snap) => {
+    const n = new Map();
+    ((snap.data && snap.data.dataElements) || []).forEach((d) => d && new Set((d.dataSetElements || []).map((x) => x && x.dataSet && x.dataSet.id).filter(Boolean)).forEach((id) => n.set(id, (n.get(id) || 0) + 1)));
+    return ((snap.data && snap.data.dataSets) || []).filter(Boolean).map((d) => ({ id: d.id, name: d.name || d.id, n: n.get(d.id) || 0 })).sort((a, b) => a.name.localeCompare(b.name, 'fr', { numeric: true }));
   };
 
   /* ------------------------------------------------------------------ */
@@ -967,17 +989,19 @@
       o.v[r[ix.dx]] = Number(r[ix.v]);
     });
     const viol = [];
+    const byPe = {};
     let compared = 0, skipped = 0;
     cells.forEach((c) => {
       const l = L.fn(c.v), r = R.fn(c.v);
       const ok = DHA.valueCompare(l, op, r);
       if (ok === null) { skipped++; return; }
       compared++;
+      byPe[c.pe] = (byPe[c.pe] || 0) + 1;
       if (!ok) viol.push({ ou: c.ou, ouName: nm(c.ou), pe: c.pe, peName: nm(c.pe), l, r });
     });
     viol.sort((a, b) => a.ouName.localeCompare(b.ouName, 'fr') || a.pe.localeCompare(b.pe));
     const cap = opts.cap || 2000;
-    return { n: viol.length, compared, skipped, capped: viol.length > cap, rows: viol.slice(0, cap), at: new Date().toISOString() };
+    return { n: viol.length, compared, skipped, byPe, capped: viol.length > cap, rows: viol.slice(0, cap), at: new Date().toISOString() };
   };
 
   DHA.fmtNum = (v) => (Math.round(v * 100) / 100).toLocaleString('fr-FR');

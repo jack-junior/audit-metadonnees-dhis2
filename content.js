@@ -12,11 +12,26 @@
   const base = location.pathname.split('/dhis-web-')[0].replace(/\/$/, '');
   const apiBase = location.origin + base;
 
+  // délai maximal de 3 minutes : une réponse bloquée ne doit pas figer l'outil
   const api = (p) =>
-    fetch(apiBase + '/api/' + p, { method: 'GET', credentials: 'same-origin', headers: { Accept: 'application/json' } }).then((r) => {
-      if (!r.ok) throw new Error('HTTP ' + r.status);
+    fetch(apiBase + '/api/' + p, { method: 'GET', credentials: 'same-origin', headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(180000) }).then(async (r) => {
+      if (!r.ok) {
+        let m = '';
+        try { const j = await r.json(); m = j.message || j.httpStatus || ''; } catch (e) { /* corps illisible */ }
+        throw new Error('HTTP ' + r.status + (m ? ' : ' + String(m).slice(0, 220) : ''));
+      }
       return r.json();
     });
+
+  // Lecture en texte (CSV), avec délai maximal : certaines réponses de DHIS2 restent bloquées en cours de transfert.
+  api.texte = async (p, delai) => {
+    const c = new AbortController(), t = setTimeout(() => c.abort(), delai || 30000);
+    try {
+      const r = await fetch(apiBase + '/api/' + p, { method: 'GET', credentials: 'same-origin', headers: { Accept: 'application/csv' }, signal: c.signal });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return await r.text();
+    } catch (e) { throw c.signal.aborted ? new Error('réponse trop lente') : e; } finally { clearTimeout(t); }
+  };
 
   const host = document.createElement('div');
   host.id = 'dha-host';

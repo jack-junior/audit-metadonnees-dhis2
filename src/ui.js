@@ -121,7 +121,7 @@
   const SEV_LABEL = { haute: 'haute', moyenne: 'moyenne', info: 'info' };
   const PAGE = 100;
   const DPAGE = 80;
-  const TABS = [['snap', 'Instantané'], ['rules', 'Règles'], ['find', 'Constats'], ['srch', 'Recherche'], ['dep', 'Dépendances'], ['cmp', 'Comparer'], ['tgt', 'Liste ciblée'], ['fia', 'Fiabilité'], ['plan', 'Plan'], ['diff', 'Avant / après'], ['help', 'Aide']];
+  const TABS = [['snap', 'Instantané'], ['rules', 'Règles'], ['find', 'Constats'], ['srch', 'Recherche'], ['dep', 'Dépendances'], ['cmp', 'Comparer'], ['tgt', 'Liste ciblée'], ['fia', 'Audit des éléments'], ['dset', 'Dataset'], ['plan', 'Plan'], ['diff', 'Avant / après'], ['help', 'Aide']];
   const DECISION_TABS = new Set(['plan', 'diff']);
   const KEY = 'dha_settings_v1';
   const NKEY = 'dha_notes_v1';
@@ -149,7 +149,7 @@
   };
 
   function download(name, text, mime) {
-    const b = new Blob([text], { type: mime || 'text/plain;charset=utf-8' });
+    const b = new Blob(Array.isArray(text) ? text : [text], { type: mime || 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(b);
     const a = document.createElement('a');
     a.href = url;
@@ -262,10 +262,11 @@
     opt = opt || {};
     const S = {
       tab: 'snap', snap: null, idx: null, findings: [], stats: [], settings: { disabled: [], allowedPrefixes: [], customRules: [] },
-      f: { schemas: true, sev: '', rule: '', type: '', dec: '', q: '', page: 0, side: false, hideZero: true },
+      f: { schemas: true, sev: '', rule: '', type: '', dec: '', form: '', q: '', page: 0, side: false, hideZero: true },
       dep: { kind: 'indicators', q: '', grp: '', use: '', sort: 'nom', page: 0, sel: null, hist: [], collapsed: false, sub: 'schema', exp: {} },
-      tgt: { ids: [], rows: null, use: '', q: '', msg: null }, fia: { ids: [], res: null, viol: null, v: '', q: '', msg: null, busy: false, pe: 'LAST_12_MONTHS', ou: 'USER_ORGUNIT_CHILDREN', prog: '' }, notes: {}, plan: { sim: null, note: null }, diffNote: null,
+      tgt: { ids: [], rows: null, use: '', q: '', msg: null }, fia: { ids: [], res: null, viol: null, v: '', q: '', msg: null, busy: false, pe: 'LAST_12_MONTHS', ou: 'USER_ORGUNIT_CHILDREN', prog: '', audit: null, debut: '202301', fin: '', nd: '', nf: '', pd: '', pf: '', open: {}, charges: {} }, notes: {}, plan: { sim: null, note: null }, diffNote: null,
       srch: { q: '', type: '', page: 0 }, cmp: { a: '', b: '', res: null, err: null },
+      dset: { form: '', debut: '', fin: '', sansNon: true, ds: null, busy: false, stop: false, prog: '', msg: null, ctl: '', el: '', st: 'todo', q: '', page: 0, verif: null },
       prev: null, diff: null, dtype: 'indicators', busy: false, prog: '', msg: null,
     };
 
@@ -321,8 +322,9 @@
       S.stats = r.stats;
       S.idx = r.idx;
       mergeValueFindings();
-      S.f = { sev: '', rule: '', type: '', dec: '', q: '', page: 0, side: S.f.side, hideZero: S.f.hideZero };
-      S.dep.sel = null; S.dep.hist = []; S.dep.exp = {}; S.plan.sim = null; S.diffNote = null; S.tgt.rows = null; S.fia.res = null; S.fia.viol = null;
+      S.f = { sev: '', rule: '', type: '', dec: '', form: '', q: '', page: 0, side: S.f.side, hideZero: S.f.hideZero };
+      S.perim = null;
+      S.dep.sel = null; S.dep.hist = []; S.dep.exp = {}; S.plan.sim = null; S.diffNote = null; S.tgt.rows = null; S.fia.res = null; S.fia.viol = null; S.fia.audit = null; S.fia.charges = {};
       S.diff = S.prev ? DHA.diff(S.prev, S.snap) : null;
     }
 
@@ -358,9 +360,19 @@
     const decOf = (f) => (S.notes[nkey(f)] || {}).d || '';
     const decOk = (f) => !S.f.dec || (S.f.dec === '_none' ? !decOf(f) : decOf(f) === S.f.dec);
 
+    // constats du formulaire choisi (tous si aucun formulaire)
+    function base() {
+      if (!S.f.form) return S.findings;
+      if (!S.perim || S.perim.id !== S.f.form) S.perim = { id: S.f.form, ids: DHA.perimetreFormulaire(S.snap, S.idx, S.f.form) };
+      return S.findings.filter((f) => S.perim.ids.has(f.id));
+    }
+    const formNom = (id) => ((S.snap.data.dataSets || []).find((d) => d && d.id === id) || {}).name || id;
+    const formOptions = (sel) => DHA.listeFormulaires(S.snap).map((d) => `<option value="${esc(d.id)}" ${sel === d.id ? 'selected' : ''}>${esc(d.name)} (${d.n} élément(s))</option>`).join('');
+    const formFic = () => (S.f.form ? formNom(S.f.form).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\w]+/g, '_').slice(0, 40) + '_' : '');
+
     function filtered() {
       const q = S.f.q.trim().toLowerCase();
-      return S.findings.filter((f) => (!S.f.sev || f.sev === S.f.sev) && (!S.f.rule || f.rule === S.f.rule) && (!S.f.type || f.type === S.f.type) && decOk(f) && (!q || (f.name + ' ' + f.msg + ' ' + f.id).toLowerCase().includes(q)));
+      return base().filter((f) => (!S.f.sev || f.sev === S.f.sev) && (!S.f.rule || f.rule === S.f.rule) && (!S.f.type || f.type === S.f.type) && decOk(f) && (!q || (f.name + ' ' + f.msg + ' ' + f.id).toLowerCase().includes(q)));
     }
 
     /* ------------------------- rendu ------------------------- */
@@ -375,7 +387,7 @@
       else if (S.tab === 'rules') body = vRules();
       else if (S.tab === 'help') body = vHelp();
       else if (!S.snap) body = vNoSnap();
-      else body = S.tab === 'find' ? vFind() : S.tab === 'plan' ? vPlan() : S.tab === 'tgt' ? vTgt() : S.tab === 'fia' ? vFia() : S.tab === 'srch' ? vSrch() : S.tab === 'cmp' ? vCmp() : S.tab === 'dep' ? vDep() : vDiff();
+      else body = S.tab === 'find' ? vFind() : S.tab === 'plan' ? vPlan() : S.tab === 'tgt' ? vTgt() : S.tab === 'fia' ? vFia() : S.tab === 'dset' ? vDset() : S.tab === 'srch' ? vSrch() : S.tab === 'cmp' ? vCmp() : S.tab === 'dep' ? vDep() : vDiff();
       box.innerHTML = `
         <div class="hd">
           ${DHA.logo(26)}
@@ -392,6 +404,7 @@
       if (S.snap && S.tab === 'dep') { drawDepRows(); drawDepMain(); }
       if (S.snap && S.tab === 'tgt') drawTgt();
       if (S.snap && S.tab === 'fia') drawFia();
+      if (S.snap && S.tab === 'dset') drawDset();
       if (S.snap && S.tab === 'srch') drawSrch();
       if (S.snap && S.tab === 'cmp') drawCmp();
     }
@@ -460,8 +473,9 @@
 
     function vFind() {
       const sevN = { haute: 0, moyenne: 0, info: 0 };
-      S.findings.forEach((f) => sevN[f.sev]++);
-      const types = [...new Set(S.findings.map((f) => f.type))].sort((a, b) => a.localeCompare(b, 'fr'));
+      const portee = base();
+      portee.forEach((f) => sevN[f.sev]++);
+      const types = [...new Set(portee.map((f) => f.type))].sort((a, b) => a.localeCompare(b, 'fr'));
       return `
         <div class="split ${S.f.side ? '' : 'nos'}">
           <aside class="side" id="fside"></aside>
@@ -480,7 +494,8 @@
             </div>
             ${S.plan.note ? `<div class="${S.plan.note.k}">${esc(S.plan.note.t)}</div>` : ''}
             <div class="fbar">
-              <label class="flt"><span>Gravité</span><select data-f="sevsel"><option value="">Toutes (${S.findings.length.toLocaleString('fr-FR')})</option>${['haute', 'moyenne', 'info'].map((s) => `<option value="${s}" ${S.f.sev === s ? 'selected' : ''}>${esc(SEV_LABEL[s])} (${sevN[s].toLocaleString('fr-FR')})</option>`).join('')}</select></label>
+              <label class="flt"><span>Formulaire</span><select data-f="form" style="max-width:300px" title="Le formulaire, ses éléments, les indicateurs et règles de validation qui les citent, et les centres auxquels il est assigné"><option value="">Tous les formulaires</option>${formOptions(S.f.form)}</select></label>
+              <label class="flt"><span>Gravité</span><select data-f="sevsel"><option value="">Toutes (${portee.length.toLocaleString('fr-FR')})</option>${['haute', 'moyenne', 'info'].map((s) => `<option value="${s}" ${S.f.sev === s ? 'selected' : ''}>${esc(SEV_LABEL[s])} (${sevN[s].toLocaleString('fr-FR')})</option>`).join('')}</select></label>
               <label class="flt"><span>Règle</span><select data-f="rulesel" id="rulesel" style="max-width:300px"></select></label>
               ${S.settings.showDecisions ? `<label class="flt"><span>Traitement</span><select data-f="dec"><option value="">Tous</option><option value="_none" ${S.f.dec === '_none' ? 'selected' : ''}>Sans décision</option>${DECS.map(([k, l]) => `<option value="${k}" ${S.f.dec === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>` : ''}
               <label class="flt"><span>Type d'objet</span><select data-f="type"><option value="">Tous</option>${types.map((t) => `<option value="${esc(t)}" ${S.f.type === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
@@ -492,7 +507,9 @@
     }
 
     function drawFindSide() {
-      const list = S.stats.filter((s) => !S.f.sev || s.gravite === S.f.sev);
+      const parRegle = new Map();
+      if (S.f.form) base().forEach((f) => parRegle.set(f.rule, (parRegle.get(f.rule) || 0) + 1));
+      const list = S.stats.filter((s) => !S.f.sev || s.gravite === S.f.sev).map((s) => (S.f.form ? Object.assign({}, s, { n: parRegle.get(s.id) || 0 }) : s));
       const shown = list.filter((s) => !S.f.hideZero || s.n || s.id === S.f.rule);
       const total = list.reduce((a, s) => a + s.n, 0);
       const sel = $('#rulesel');
@@ -886,25 +903,39 @@
           <input type="search" data-f="tgtq" placeholder="Rechercher un nom ou un identifiant" value="${esc(S.tgt.q)}" class="grow" style="min-width:240px">
         </div>
         <div id="tres"></div>
-        <details class="card" style="margin-top:12px"><summary>Remplacer la liste</summary>${loader}</details>`;
+        <details class="card" style="margin-top:12px"><summary>Remplacer la liste</summary>${loader.replace('<h2>Remplacer la liste</h2>', '')}</details>`;
     }
 
 
-    /* ----- fiabilité d'une liste d'éléments de données ----- */
+    /* ----- audit d'une liste d'éléments de données ----- */
 
-    const FVC = { nonfiable: '#cf222e', averifier: '#bf8700', incomplet: '#57606a', aucun: '#1a7f37', introuvable: '#8250df' };
     function fiaResult() {
       if (!S.fia.res) S.fia.res = DHA.fiab.run(S.snap, S.fia.ids, S.findings, S.fia.viol);
       return S.fia.res;
     }
-    function fiaFiltered() {
-      const q = S.fia.q.trim().toLowerCase();
-      return fiaResult().rows.filter((r) => (!S.fia.v || r.verdict === S.fia.v) && (!q || (r.name + ' ' + r.id).toLowerCase().includes(q)));
+    function fiaEnv() {
+      const nv = (S.fia.audit && S.fia.audit.cfg && S.fia.audit.cfg.niveaux) || {};
+      return { snap: S.snap, audit: S.fia.audit, viol: S.fia.viol, res: fiaResult(), niveau: nv.formation && nv.formation === nv.district ? 'formation' : 'district', ids: S.fia.ids };
+    }
+    function fiaPeriode() {
+      const m = S.fia.audit.mois;
+      let d = S.fia.pd && m.includes(S.fia.pd) ? S.fia.pd : m[0];
+      let f = S.fia.pf && m.includes(S.fia.pf) ? S.fia.pf : m[m.length - 1];
+      if (d > f) { const t = d; d = f; f = t; }
+      return [d, f];
+    }
+    async function setFiaForm(dsId) {
+      if (!dsId) { S.fia.msg = { k: 'err', t: "Choisir d'abord un formulaire." }; render(); return; }
+      const e = DHA.elementsFormulaire(S.snap, dsId), autres = e.tous.length - e.numeriques.length;
+      if (!e.numeriques.length) { S.fia.msg = { k: 'err', t: `Le formulaire « ${formNom(dsId)} » ne contient aucun élément numérique agrégé.` }; render(); return; }
+      await setFia(e.numeriques, '');
+      S.fia.msg = { k: 'ok', t: `${e.numeriques.length} élément(s) numérique(s) du formulaire « ${formNom(dsId)} » chargés.${autres ? ' ' + autres + ' élément(s) non numérique(s) laissés de côté.' : ''}` };
+      render();
     }
     async function setFia(text, label) {
-      const ids = DHA.extractIds(text);
+      const ids = Array.isArray(text) ? text : DHA.extractIds(text);
       if (!ids.length) { S.fia.msg = { k: 'err', t: "Aucun identifiant DHIS2 reconnu. Le fichier doit avoir une colonne « id » ou « identifiant », ou être une liste d'identifiants." }; render(); return; }
-      S.fia.ids = ids; S.fia.res = null; S.fia.viol = null; S.fia.v = ''; S.fia.q = '';
+      S.fia.ids = ids; S.fia.res = null; S.fia.viol = null; S.fia.audit = null; S.fia.charges = {}; S.fia.v = ''; S.fia.q = '';
       S.fia.msg = { k: 'ok', t: `${ids.length} identifiant(s) lus${label ? ' dans ' + label : ''}.` };
       await store.set(FKEY, ids);
       render();
@@ -914,47 +945,227 @@
       const msg = S.fia.msg ? `<div class="${S.fia.msg.k}">${esc(S.fia.msg.t)}</div>` : '';
       const loader = `
         <div class="card"><h2>${has ? 'Remplacer la liste' : "Charger une liste d'éléments de données"}</h2>
-          <p class="muted" style="margin-top:0">Pour chaque élément : est-il signalé par une règle de l'audit, une règle de validation DHIS2 ou une règle du dictionnaire, et que faut-il corriger ? Fichier CSV (colonne « id » ou « identifiant ») ou identifiants collés.</p>
+          <p class="muted" style="margin-top:0">Tous les éléments d'un formulaire, un fichier CSV (colonne « id » ou « identifiant ») ou des identifiants collés.</p>
+          <div class="row"><select data-f="fiaform" style="max-width:420px"><option value="">Choisir un formulaire</option>${formOptions(S.fia.form)}</select><button class="b p" data-a="fiaformgo">Charger ses éléments</button></div>
           <div class="row"><label class="b">Choisir un fichier<input type="file" accept=".csv,.txt,.tsv,text/csv,text/plain" data-a="fiafile"></label></div>
           <div class="row"><textarea id="fiapaste" rows="3" placeholder="Identifiants séparés par des espaces, virgules ou retours à la ligne" style="width:100%"></textarea></div>
           <div class="row"><button class="b p" data-a="fiapastego">Analyser les identifiants collés</button></div>
         </div>`;
       if (!has) return msg + loader;
+      const au = S.fia.audit;
+      const opts = (sel) => au ? au.mois.map((m) => `<option value="${m}" ${m === sel ? 'selected' : ''}>${esc(DHA.synth.libMois(m))}</option>`).join('') : '';
+      const [pd, pf] = au ? fiaPeriode() : ['', ''];
       return `${msg}
-        <div class="row">
+        <div class="card"><h2>Audit des éléments de données</h2>
+          <div class="small" style="margin-bottom:6px"><b>${S.fia.ids.length.toLocaleString('fr-FR')} élément(s) dans la liste.</b> Pour en charger une autre, utiliser « Remplacer la liste » en bas de page.</div>
+          <div class="row"><label class="small">Début <input type="text" data-f="fiadeb" value="${esc(S.fia.debut)}" style="width:80px" placeholder="202301"></label>
+          <label class="small">Fin <input type="text" data-f="fiafin" value="${esc(S.fia.fin || DHA.aud.moisPrecedent())}" style="width:80px"></label>
+          <label class="small">Niveau district <input type="text" data-f="fiand" value="${esc(S.fia.nd || DHA.aud.niveaux(S.snap).district)}" style="width:50px"></label>
+          <label class="small">Niveau formation sanitaire <input type="text" data-f="fianf" value="${esc(S.fia.nf || DHA.aud.niveaux(S.snap).formation)}" style="width:50px"></label>
+          <label class="small">Source des valeurs <select data-f="fiasrc"><option value="auto" ${(S.fia.source || 'auto') === 'auto' ? 'selected' : ''}>Automatique</option><option value="analytics" ${S.fia.source === 'analytics' ? 'selected' : ''}>Tables analytiques</option><option value="direct" ${S.fia.source === 'direct' ? 'selected' : ''}>Valeurs saisies (lecture directe)</option></select></label>
+          <button class="b p" data-a="fialance" ${S.fia.busy ? 'disabled' : ''}>${S.fia.busy ? 'Audit en cours…' : "Lancer l'audit"}</button>${S.fia.busy && S.fia.mode === 'direct' ? '<button class="b" data-a="fiastop">Arrêter et garder le partiel</button>' : ''}</div>
+          <div class="small muted" id="fiaprog">${esc(S.fia.prog || (au ? 'Audit terminé.' : 'Les valeurs sont lues par district (niveau ' + (S.fia.nd || DHA.aud.niveaux(S.snap).district) + '). Les listes de centres se font au niveau des formations sanitaires (niveau ' + (S.fia.nf || DHA.aud.niveaux(S.snap).formation) + '). Ces niveaux sont reconnus automatiquement : ne les changer que s\'ils sont faux.'))}</div>
+          ${au && au.erreurs.length ? `<div class="warn"><b>Parties non lues :</b><ul class="l">${au.erreurs.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
+        </div>
+        ${au ? `<div class="row">
+          <label class="small">Période du <select data-f="fiapd">${opts(pd)}</select></label>
+          <label class="small">au <select data-f="fiapf">${opts(pf)}</select></label>
+          <select data-f="fiav"><option value="">Tous les verdicts</option>${Object.entries(DHA.synth.VERDICTS).map(([k, l]) => `<option value="${k}" ${S.fia.v === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+          <input type="search" data-f="fiaq" placeholder="Rechercher un nom ou un identifiant" value="${esc(S.fia.q)}" class="grow" style="min-width:220px">
           <button class="b p" data-a="fiarpt">Rapport (HTML)</button>
           <button class="b" data-a="fiacsv">Tableau (CSV)</button>
-          <span class="grow"></span>
-          <button class="b" data-a="fiaclear">Effacer la liste</button>
-        </div>
-        <div class="card"><h2>Évaluer sur les données (facultatif)</h2>
-          <p class="muted" style="margin-top:0">Compare des données agrégées (lecture seule, analytics) pour détecter les violations des règles croisées. Choisir une unité d'organisation au niveau formation pour des résultats utiles. Une valeur absente est comptée comme zéro. Ce n'est pas le moteur de validation de DHIS2.</p>
-          <div class="row"><label class="small">Périodes <input type="text" data-f="fiape" value="${esc(S.fia.pe)}" style="width:260px"></label>
-          <label class="small">Unités d'organisation <input type="text" data-f="fiaou" value="${esc(S.fia.ou)}" style="width:260px"></label>
-          <button class="b" data-a="fiaeval" ${S.fia.busy ? 'disabled' : ''}>${S.fia.busy ? 'Évaluation…' : 'Évaluer'}</button></div>
-          <div class="small muted">${esc(S.fia.prog || (S.fia.viol ? 'Évaluation faite.' : 'Non évalué : les règles croisées resteront « contrôles incomplets ».'))}</div>
-        </div>
-        <div id="fiakpi"></div>
-        <div class="row">
-          <select data-f="fiav"><option value="">Tous les verdicts</option>${Object.keys(DHA.fiab.VERDICT).map((k) => `<option value="${k}" ${S.fia.v === k ? 'selected' : ''}>${esc(DHA.fiab.VERDICT[k])}</option>`).join('')}</select>
-          <input type="search" data-f="fiaq" placeholder="Rechercher un nom ou un identifiant" value="${esc(S.fia.q)}" class="grow" style="min-width:240px">
-        </div>
+        </div>` : ''}
         <div id="fiares"></div>
-        <details class="card" style="margin-top:12px"><summary>Remplacer la liste</summary>${loader}</details>`;
+        <details class="card" style="margin-top:12px"><summary>Remplacer la liste</summary>${loader.replace('<h2>Remplacer la liste</h2>', '')}</details>`;
+    }
+    function fiaTable(cols, rows, max) {
+      const part = rows.slice(0, max || 300);
+      return `<table class="t"><thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${part.map((r) => `<tr>${r.map((c) => `<td class="small">${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>${rows.length > part.length ? `<div class="small muted">${part.length.toLocaleString('fr-FR')} premières lignes affichées sur ${rows.length.toLocaleString('fr-FR')} : le CSV les contient toutes.</div>` : ''}`;
+    }
+    function fiaDetail(l) {
+      const Y = DHA.synth, ch = S.fia.charges[l.id] || {}, lst = l.q[2].listes || {};
+      const nbf = (n) => Number(n).toLocaleString('fr-FR');
+      const lignes = (q) => q.lignes.map((t) => `<div class="small">${esc(t)}</div>`).join('');
+      const mini = (t) => `<div class="small muted" style="margin-bottom:2px"><b>${esc(t)}</b></div>`;
+      const q3 = lignes(l.q[2])
+        + (lst.silencieuses && lst.silencieuses.length ? `<details><summary class="small">${lst.silencieuses.length} centre(s) sans aucun rapport</summary>${fiaTable(['Centre', 'District'], lst.silencieuses.map((o) => [o.name, o.district]), 500)}</details>` : '')
+        + (lst.irregulieres && lst.irregulieres.length ? `<details><summary class="small">${lst.irregulieres.length} centre(s) irréguliers</summary>${fiaTable(['Centre', 'District', 'Mois rapportés'], lst.irregulieres.map((o) => [o.name, o.district, o.n + ' sur ' + lst.mois]), 500)}</details>` : '')
+        + (lst.ds ? (ch.centresElement ? `<details open><summary class="small">${nbf(ch.centresElement.length)} centre(s) ont envoyé le rapport sans renseigner cet élément</summary>${fiaTable(['Centre', 'District', 'Mois renseignés'], ch.centresElement.map((o) => [o.centre, o.district, o.renseignes + ' sur ' + o.rapports]), 500)}</details>` : `<div class="row"><button class="b" data-a="fiace" data-v="${esc(l.id)}" ${ch.busy ? 'disabled' : ''}>${ch.busy === 'ce' ? 'Lecture…' : "Voir les centres qui n'ont pas renseigné l'élément"}</button></div>`) : '');
+      const aDesRegles = l.q[3].lignes.some((t) => /non respecté/.test(t));
+      const q4 = lignes(l.q[3])
+        + (ch.centresMois ? `<details open><summary class="small">${nbf(ch.centresMois.length)} centre(s)-mois en écart</summary>${fiaTable(['Contrôle', 'Centre', 'District', 'Mois', 'Valeur', 'Comparée à', 'Écart'], ch.centresMois.map((o) => [o.regle, o.centre, o.district, Y.libMois(o.pe), nbf(o.l), nbf(o.r), '+' + nbf(o.ecart)]), 300)}<div class="row"><button class="b" data-a="fiacmcsv" data-v="${esc(l.id)}">Exporter les centres-mois (CSV)</button></div></details>`
+          : aDesRegles ? `<div class="row"><button class="b" data-a="fiacm" data-v="${esc(l.id)}" ${ch.busy ? 'disabled' : ''}>${ch.busy === 'cm' ? 'Lecture…' : 'Identifier les centres-mois'}</button> <span class="small muted">${esc(ch.prog || 'Relit DHIS2 au niveau des formations sanitaires.')}</span></div>` : '');
+      return `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:10px;padding:8px 12px 12px;background:#fafbfc">`
+        + [[0, lignes(l.q[0])], [1, lignes(l.q[1])], [2, q3], [3, q4]].map(([i, h]) => `<div style="border:1px solid #d9dee4;background:#fff;padding:8px 10px">${mini(l.q[i].titre)}${h}</div>`).join('') + '</div>';
     }
     function drawFia() {
       const el = $('#fiares');
       if (!el) return;
-      const res = fiaResult();
-      const kp = (n, l, c) => `<div class="kpi"><b style="color:${c || 'inherit'}">${n.toLocaleString('fr-FR')}</b><span>${l}</span></div>`;
-      $('#fiakpi').innerHTML = `<div class="grid" style="margin-bottom:12px">${['nonfiable', 'averifier', 'incomplet', 'aucun', 'introuvable'].map((v) => kp(res.rows.filter((r) => r.verdict === v).length, DHA.fiab.VERDICT[v], FVC[v])).join('')}${kp(res.aCreer.length, 'règles proposées pour DHIS2')}</div>`;
-      const rows = fiaFiltered();
-      el.innerHTML = `<div class="small muted" style="margin:4px 0">${rows.length.toLocaleString('fr-FR')} élément(s) affiché(s)</div>
-        <table><thead><tr><th>Élément</th><th>Verdict</th><th>Ce qui le signale</th><th>Action proposée</th></tr></thead><tbody>
-        ${rows.map((r) => `<tr><td>${esc(r.name || '(introuvable)')}<div class="mono">${esc(r.id)}</div></td><td><span class="badge" style="background:${FVC[r.verdict]};color:#fff">${esc(DHA.fiab.VERDICT[r.verdict])}</span></td>
-          <td class="small"><ul class="l">${r.constats.map((c) => `<li>${esc(c.nom)} <span class="muted">${esc(c.sev)}</span></li>`).join('')}${r.regles.concat(r.dhisRegles).map((x) => `<li>${esc(x.nom)} <span class="muted">${x.dhis ? '· règle DHIS2' : ''}${x.violations ? ' · ' + x.violations.n + ' violation(s)' : ''}${x.erreur ? ' · erreur : ' + esc(x.erreur) : ''}</span></li>`).join('')}${r.manuelles.map((m) => `<li class="muted">Manuel : ${esc(m)}</li>`).join('')}</ul></td>
-          <td class="small"><ul class="l">${r.actions.filter((a) => a.t !== 'donnees').map((a) => `<li>${esc(a.txt)}</li>`).join('')}</ul></td></tr>`).join('')}
-        </tbody></table>`;
+      if (!S.fia.audit) { el.innerHTML = '<div class="muted small">Lancer l\'audit pour obtenir, élément par élément, un verdict et les réponses aux quatre questions : doublons, disponibilité, centres qui ne rapportent pas, valeurs cohérentes.</div>'; return; }
+      if (S.fia.audit.vide) { el.innerHTML = `<div class="warn"><b>DHIS2 n'a renvoyé aucune valeur pour ces éléments sur cette période.</b> L'audit ne peut donc pas conclure : aucun verdict n'est donné.<ul class="l">${(S.fia.audit.diag || []).map((x) => `<li>${esc(x)}</li>`).join('')}</ul><div class="small muted">Causes possibles : tables analytiques non générées ou anciennes, période sans données, éléments non agrégés par analytics.</div></div>`; return; }
+      const [d, f] = fiaPeriode();
+      const toutes = DHA.synth.toutes(fiaEnv(), d, f);
+      const q = S.fia.q.trim().toLowerCase();
+      const lignes = toutes.filter((l) => (!S.fia.v || l.verdict === S.fia.v) && (!q || (l.name + ' ' + l.id).toLowerCase().includes(q)));
+      const n = (v) => toutes.filter((l) => l.verdict === v).length;
+      const COL = { utilisable: '#2f6b3f', reserves: '#8a5a00', non: '#a3262a' };
+      const ordre = { non: 0, reserves: 1, utilisable: 2 };
+      const themes = [...new Set(lignes.map((l) => l.theme))].sort((a, b) => a.localeCompare(b, 'fr'));
+      const grid = 'display:grid;grid-template-columns:2.4fr 1fr 1fr 1fr 3fr;gap:12px;padding:8px 10px;align-items:start';
+      const kp = (k) => `<div class="kpi"><b style="color:${COL[k]}">${n(k)}</b><span>${esc(DHA.synth.VERDICTS[k])}</span></div>`;
+      el.innerHTML = `<div class="grid" style="margin:10px 0">${kp('utilisable')}${kp('reserves')}${kp('non')}</div>
+        <div class="small muted" style="margin-bottom:6px">Cliquer sur un élément pour afficher les réponses aux quatre questions. ${lignes.length.toLocaleString('fr-FR')} élément(s) affiché(s).</div>
+        <div style="${grid};background:#f5f7fa;font-weight:600;font-size:13px;border-bottom:1px solid #d9dee4"><span>Élément</span><span>Verdict</span><span>Utilisable à partir de</span><span>Districts à exclure</span><span>Raison</span></div>
+        ${themes.map((t) => `<div class="small muted" style="padding:5px 10px;background:#f5f7fa;font-weight:600;text-transform:uppercase;border-bottom:1px solid #d9dee4">${esc(t)}</div>` + lignes.filter((l) => l.theme === t).sort((a, b) => ordre[a.verdict] - ordre[b.verdict] || a.name.localeCompare(b.name, 'fr')).map((l) => `<details class="fel" data-id="${esc(l.id)}" ${S.fia.open[l.id] ? 'open' : ''} style="border-bottom:1px solid #d9dee4">
+          <summary style="${grid};cursor:pointer;list-style:none;font-size:13px"><span><span class="fia-arrow" style="display:inline-block;width:14px;color:#616e7c">${S.fia.open[l.id] ? '▾' : '▸'}</span>${esc(l.name)}<div class="mono" style="margin-left:14px">${esc(l.id)}</div></span>
+          <b style="color:${COL[l.verdict]}">${esc(DHA.synth.VERDICTS[l.verdict])}</b><span>${l.depuis ? esc(DHA.synth.libMois(l.depuis)) : l.verdict === 'non' ? '—' : 'Début de la période'}</span><span class="muted">${esc(l.exclus.slice(0, 3).join(', ') + (l.exclus.length > 3 ? ' +' + (l.exclus.length - 3) : '')) || '—'}</span><span class="muted">${esc(l.raison)}</span></summary>
+          ${S.fia.open[l.id] ? fiaDetail(l) : ''}</details>`).join('')).join('')}`;
+      el.querySelectorAll('details.fel').forEach((dt) => dt.addEventListener('toggle', () => {
+        const id = dt.dataset.id, ouvert = dt.open;
+        if (!!S.fia.open[id] === ouvert) return;
+        S.fia.open[id] = ouvert;
+        drawFia();
+      }));
+    }
+    async function fiaCharge(id, kind) {
+      const env = fiaEnv(), [d, f] = fiaPeriode();
+      const ch = S.fia.charges[id] = S.fia.charges[id] || {};
+      ch.busy = kind; ch.prog = ''; drawFia();
+      try {
+        const say = (t) => { ch.prog = t; const e = box.querySelector('[data-a="fiacm"][data-v="' + id + '"]'); if (e && e.nextElementSibling) e.nextElementSibling.textContent = t; };
+        if (kind === 'cm') ch.centresMois = await DHA.synth.centresMois(S.fia.apiLue || opt.api, env, id, d, f, say);
+        else ch.centresElement = await DHA.synth.centresElement(S.fia.apiLue || opt.api, env, id, d, f, say);
+      } catch (err) { ch.prog = 'Lecture interrompue : ' + (err && err.message ? err.message : err); }
+      ch.busy = false; drawFia();
+    }
+
+    /* ----- dataset d'un formulaire : brut, flag, clean ----- */
+
+    const nf = (n) => Number(n).toLocaleString('fr-FR');
+    // éléments « Non utilisables » du dernier audit
+    function dsetNon() {
+      if (!S.fia.audit || S.fia.audit.vide) return new Set();
+      const [d, f] = fiaPeriode();
+      return new Set(DHA.synth.toutes(fiaEnv(), d, f).filter((l) => l.verdict === 'non').map((l) => l.id));
+    }
+    function vDset() {
+      const T = S.dset, ds = T.ds, fin = T.fin || DHA.aud.moisPrecedent(), debut = T.debut || fin.slice(0, 4) + '01';
+      const non = T.form && !T.busy ? dsetNon() : new Set();
+      const exclus = T.form ? DHA.elementsFormulaire(S.snap, T.form).numeriques.filter((id) => non.has(id)).length : 0;
+      return `${T.msg ? `<div class="${T.msg.k}">${esc(T.msg.t)}</div>` : ''}
+        <div class="card"><h2>Construire le dataset d'un formulaire</h2>
+          <p class="muted" style="margin-top:0">Une ligne par centre et par période. Pour chaque élément : la valeur brute, jamais modifiée, le signalement, et la valeur clean issue de vos décisions. Rien n'est modifié dans DHIS2.</p>
+          <div class="row"><select data-f="dsform" style="max-width:420px" ${T.busy ? 'disabled' : ''}><option value="">Choisir un formulaire</option>${formOptions(T.form)}</select>
+          <label class="small">Début <input type="text" data-f="dsdeb" value="${esc(debut)}" style="width:80px"></label>
+          <label class="small">Fin <input type="text" data-f="dsfin" value="${esc(fin)}" style="width:80px"></label>
+          ${T.busy ? '<button class="b" data-a="dsstop">Arrêter</button>' : `<button class="b p" data-a="dslire">${ds ? 'Relire les valeurs' : 'Lire les valeurs'}</button>`}</div>
+          ${exclus ? `<div class="row"><label class="small"><input type="checkbox" data-a="dsnon" ${T.sansNon ? 'checked' : ''}> Laisser de côté les ${exclus} élément(s) « Non utilisables » du dernier audit</label></div>` : ''}
+          <div class="small muted" id="dsprog">${esc(T.prog)}</div>
+        </div><div id="dsres"></div>`;
+    }
+    const dsetStatut = (c) => (S.dset.ds.dec.get(c.key) || {}).action || (DHA.dataset.doffice(S.dset.ds, c) ? 'office' : 'todo');
+    function dsetResume() {
+      const T = S.dset, ds = T.ds, Y = DHA.dataset, l = Y.resume(ds);
+      const ligne = (x) => `<tr data-k="${x.k}"><td><label><input type="checkbox" data-a="dsreg" data-v="${esc(x.code)}" ${x.active ? 'checked' : ''}> ${esc(x.nom)}</label>${x.exemple ? `<div class="small muted">Exemple : ${esc(x.exemple)}</div>` : ''}</td>
+        <td class="n">${nf(x.nKo)}</td><td class="n">${x.part === null ? '' : Math.round(x.part * 100) + ' %'}</td><td class="n">${x.nNj ? nf(x.nNj) : ''}</td><td class="n">${x.active ? nf(x.aDecider) : ''}</td>
+        <td>${x.active && x.aDecider ? `<select class="dsract"><option value="">Choisir</option><option value="garder">Tout garder</option><option value="vider">Tout vider</option><option value="mediane">Remplacer par la médiane</option></select> <input type="text" class="dsrmot" placeholder="Motif" style="width:130px"> <button class="b" data-a="dsrregle">Appliquer</button>` : ''}</td></tr>`;
+      const table = (a) => `<table><thead><tr><th>Contrôle (coché : appliqué)</th><th class="n">Écarts</th><th class="n" title="Part des lignes jugées qui ne respectent pas le contrôle">% des lignes</th><th class="n" title="Lignes non jugées : la valeur à laquelle comparer n'est pas renseignée">Non jugées</th><th class="n">Valeurs à décider</th><th style="min-width:260px">Action sur tout le contrôle</th></tr></thead><tbody>${a.map(ligne).join('')}</tbody></table>`;
+      const off = l.filter((x) => !x.active), on = l.filter((x) => x.active);
+      const opt = (k, t) => `<label class="small"><input type="checkbox" data-a="dsopt" data-v="${k}" ${ds.opt[k] ? 'checked' : ''}> ${t}</label>`;
+      return `<div class="card"><h2>Résumé par contrôle</h2>
+        <div class="row">${opt('suspect', 'Ne signaler que la valeur la plus probablement fautive, quand un indice existe')}${opt('garderInhabituelles', 'Garder dans clean les valeurs seulement inhabituelles')}${opt('zero', 'Compter une valeur absente comme zéro')}</div>
+        ${off.length ? `<details ${T.voirOff ? 'open' : ''}><summary><b>${off.length} contrôle(s) à relire, non appliqués</b> : aucune valeur n'est signalée par eux</summary><p class="small muted">Ils sont non respectés dans au moins 20 % des lignes, ou décochés par vous. Cocher un contrôle qui est juste.</p>${table(off)}</details>` : ''}
+        ${on.length ? `<details ${T.voirOn === false ? '' : 'open'}><summary><b>${on.length} contrôle(s) appliqué(s)</b></summary>${table(on)}</details>` : ''}</div>`;
+    }
+
+    function dsetFiltre() {
+      const T = S.dset, ds = T.ds, q = T.q.trim().toLowerCase();
+      return [...ds.cells.values()].filter((c) => (!T.prio || c.p === Number(T.prio)) && (T.ctl === '' || c.ctl.includes(Number(T.ctl))) && (T.el === '' || c.c === Number(T.el)) && (!T.st || dsetStatut(c) === T.st)
+        && (!q || (ds.rows[c.r].nom + ' ' + ds.rows[c.r].service + ' ' + ds.rows[c.r].dist + ' ' + ds.rows[c.r].pe).toLowerCase().includes(q))).sort((a, b) => a.p - b.p || a.key - b.key);
+    }
+    function drawDset() {
+      const el = $('#dsres'), T = S.dset, ds = T.ds;
+      if (!el) return;
+      if (!ds) { el.innerHTML = ''; return; }
+      const Y = DHA.dataset, b = Y.bilan(ds), all = dsetFiltre();
+      const pages = Math.max(1, Math.ceil(all.length / PAGE));
+      T.page = Math.max(0, Math.min(T.page, pages - 1));
+      const kp = (n, l) => `<div class="kpi"><b>${nf(n)}</b><span>${l}</span></div>`;
+      const resume = dsetResume();
+      const nCtl = new Map(), nEl = new Map();
+      ds.cells.forEach((c) => { c.ctl.forEach((k) => nCtl.set(k, (nCtl.get(k) || 0) + 1)); nEl.set(c.c, (nEl.get(c.c) || 0) + 1); });
+      const acts = (sel, sans) => Object.entries(Y.ACTIONS).filter(([k]) => k !== sans).map(([k, l]) => `<option value="${k}" ${sel === k ? 'selected' : ''}>${esc(l)}</option>`).join('');
+      const v = (x) => (Number.isNaN(x) ? '<span class="muted">vide</span>' : nf(x));
+      const lignes = all.slice(T.page * PAGE, (T.page + 1) * PAGE);
+      el.innerHTML = `
+        <div class="small muted" style="margin-bottom:6px"><b>${esc(ds.formNom)}</b>, ${esc(ds.periodes[0])} à ${esc(ds.periodes[ds.periodes.length - 1])}, ${ds.ids.length} élément(s).</div>
+        ${ds.erreurs.length ? `<div class="err"><b>Dataset incomplet : lectures en échec.</b><ul class="l">${ds.erreurs.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
+        ${ds.nonNum ? `<div class="warn">${nf(ds.nonNum)} valeur(s) non numérique(s) ignorée(s).</div>` : ''}
+        <div class="grid" style="margin:10px 0">${kp(ds.rows.length, 'lignes (centre et période)')}${kp(ds.nVal, 'valeurs saisies lues')}${kp(b.signalees, 'valeurs signalées')}${kp(b.doffice, 'inhabituelles, gardées')}${kp(b.aDecider, 'à décider')}${kp(b.priorite[1], 'dont priorité haute')}${kp(b.decidees, 'décidées')}</div>
+        ${ds.echecs.length ? `<div class="row"><button class="b p" data-a="dsrelire" ${T.busy ? 'disabled' : ''}>Relire seulement les ${ds.echecs.length} lecture(s) en échec</button><span class="small muted">Les contrôles qui dépendent de ces valeurs ne sont pas évalués pour ces périodes.</span></div>` : ''}
+        <div class="row"><button class="b p" data-a="dsfull">Dataset complet (CSV)</button><button class="b" data-a="dsclean">Dataset clean seul (CSV)</button><button class="b" data-a="dsjour" ${ds.journal.length ? '' : 'disabled'}>Journal des actions (CSV)</button><button class="b" data-a="dsdico">Dictionnaire des colonnes (CSV)</button>
+          <button class="b" data-a="dsverif">Vérifier les colonnes clean</button><span class="grow"></span><button class="b" data-a="dssave" ${ds.dec.size ? '' : 'disabled'}>Enregistrer les décisions</button><label class="b">Reprendre des décisions<input type="file" accept=".json,application/json" data-a="dsload"></label></div>
+        ${b.aDecider ? `<div class="warn">${nf(b.aDecider)} valeur(s) signalée(s) sans décision : elles restent vides dans les colonnes clean.</div>` : ''}
+        ${T.verif ? (T.verif.length ? `<div class="warn"><b>Écarts qui subsistent entre valeurs clean</b> (valeurs gardées, corrigées ou estimées) :<ul class="l">${T.verif.map((x) => `<li>${esc(x.nom)} : ${nf(x.n)} ligne(s)</li>`).join('')}</ul></div>` : '<div class="ok">Aucun écart ne subsiste entre les valeurs clean comparées.</div>') : ''}
+        ${resume}
+        ${ds.ecartes.length ? `<details class="small"><summary>${ds.ecartes.length} contrôle(s) non évalué(s)</summary><ul class="l">${ds.ecartes.map((x) => `<li>${esc(x.nom)} : ${esc(x.raison)}</li>`).join('')}</ul></details>` : ''}
+        <div class="fbar">
+          <label class="flt"><span>Priorité</span><select data-f="dsprio"><option value="">Toutes</option>${Object.entries(Y.PRIORITES).map(([k, l]) => `<option value="${k}" ${String(T.prio || '') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+          <label class="flt"><span>Contrôle</span><select data-f="dsctl" style="max-width:280px"><option value="">Tous</option>${ds.ctl.map((c, i) => (nCtl.get(i) ? `<option value="${i}" ${String(T.ctl) === String(i) ? 'selected' : ''}>${esc(c.nom)} (${nf(nCtl.get(i))})</option>` : '')).join('')}</select></label>
+          <label class="flt"><span>Élément</span><select data-f="dsel" style="max-width:280px"><option value="">Tous</option>${ds.noms.map((n, i) => (nEl.get(i) ? `<option value="${i}" ${String(T.el) === String(i) ? 'selected' : ''}>${esc(n)} (${nf(nEl.get(i))})</option>` : '')).join('')}</select></label>
+          <label class="flt"><span>Décision</span><select data-f="dsst"><option value="">Toutes</option><option value="todo" ${T.st === 'todo' ? 'selected' : ''}>À décider</option><option value="office" ${T.st === 'office' ? 'selected' : ''}>Gardée d'office</option>${acts(T.st)}</select></label>
+          <label class="flt"><span>Centre, district ou période</span><input type="search" data-f="dsq" value="${esc(T.q)}"></label>
+        </div>
+        <div class="card"><b class="small">Rapport des valeurs à vérifier dans les registres</b>
+          <div class="row"><select id="dsrd"><option value="">Tous les districts</option>${[...new Set(ds.rows.map((w) => w.dist).filter(Boolean))].sort((x, y) => x.localeCompare(y, 'fr')).map((d) => `<option value="${esc(d)}" ${T.rd === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select><button class="b" data-a="dsrap">Rapport (HTML, imprimable)</button><button class="b" data-a="dsrapcsv">Tableau (CSV)</button></div>
+          <div class="small muted">Les filtres Contrôle et Élément ci-dessus s'appliquent. Les valeurs déjà gardées ou corrigées et les contrôles non appliqués n'y figurent pas.</div></div>
+        <div class="card"><b class="small">Appliquer une action aux ${nf(all.length)} valeur(s) du filtre</b>
+          <div class="row"><select id="dsbact"><option value="">Choisir une action</option>${acts('', 'corriger')}<option value="annuler">Annuler la décision</option></select><input type="text" id="dsbmot" placeholder="Motif (conseillé)" class="grow"><button class="b p" data-a="dsbulk" ${all.length ? '' : 'disabled'}>Appliquer aux ${nf(all.length)}</button></div>
+          <div class="small muted">Quand un contrôle compare plusieurs éléments et qu'aucun indice ne désigne une valeur, toutes sont signalées. Choisir un élément pour n'agir que sur lui.</div></div>
+        <table id="dsvaleurs"><thead><tr><th>Centre</th><th>Période</th><th>Élément</th><th class="n">Brute</th><th>Signalement</th><th class="n">Clean</th><th style="min-width:300px">Action</th></tr></thead><tbody>
+        ${lignes.map((c) => { const w = ds.rows[c.r], d = ds.dec.get(c.key); return `<tr data-k="${c.key}"><td>${esc(w.nom)}<div class="small muted">${esc(w.dist)}${w.service ? ' · service : ' + esc(w.service) : ''}</div></td><td>${esc(w.pe)}</td><td>${esc(ds.noms[c.c])}</td><td class="n">${v(w.v[c.c])}</td><td class="small">${Y.raisons(ds, c).map(esc).join('<br>')}</td><td class="n">${d ? v(d.val) : Y.doffice(ds, c) ? v(w.v[c.c]) + '<div class="small muted">d\'office</div>' : '<span class="badge moyenne">à décider</span>'}</td>
+          <td><select class="dsact"><option value="">Choisir</option>${acts(d && d.action)}${d ? '<option value="annuler">Annuler la décision</option>' : ''}</select> <input type="text" class="dsval" placeholder="Valeur" style="width:70px" value="${d && d.action === 'corriger' ? esc(d.val) : ''}"> <input type="text" class="dsmot" placeholder="Motif" style="width:130px" value="${esc(d ? d.motif : '')}"> <button class="b" data-a="dsone">Valider</button></td></tr>`; }).join('')}
+        </tbody></table>
+        ${pages > 1 ? `<div class="row"><button class="b" data-a="dspg" data-v="-1" ${T.page === 0 ? 'disabled' : ''}>Précédent</button><span class="small muted">page ${T.page + 1} sur ${pages}</span><button class="b" data-a="dspg" data-v="1" ${T.page >= pages - 1 ? 'disabled' : ''}>Suivant</button></div>` : ''}`;
+    }
+    async function dsetLire() {
+      const T = S.dset;
+      if (!opt.api) { T.msg = { k: 'err', t: 'La lecture des valeurs demande d\'ouvrir l\'outil dans DHIS2.' }; render(); return; }
+      if (!T.form) { T.msg = { k: 'err', t: "Choisir d'abord un formulaire." }; render(); return; }
+      const non = T.sansNon ? dsetNon() : new Set();
+      const ids = DHA.elementsFormulaire(S.snap, T.form).numeriques.filter((id) => !non.has(id));
+      const fin = T.fin || DHA.aud.moisPrecedent(), debut = T.debut || fin.slice(0, 4) + '01', ancien = T.ds;
+      T.busy = true; T.stop = false; T.msg = null; T.prog = 'Démarrage'; render();
+      try {
+        const ds = await DHA.dataset.construire(opt.api, S.snap, { form: T.form, ids, debut, fin, stop: () => T.stop, onProgress: (t) => { T.prog = t; const e = $('#dsprog'); if (e) e.textContent = t; } });
+        let suite = '';
+        if (ancien && ancien.dec.size) {
+          if (ancien.form === ds.form) { const x = DHA.dataset.importeDecisions(ds, DHA.dataset.exporteDecisions(ancien)); suite = ` ${nf(x.repris)} décision(s) reprises${x.ignores ? `, ${nf(x.ignores)} écartées car la valeur a changé ou n'est plus dans le dataset` : ''}.`; }
+          else { download(`decisions_dataset_${ancien.form}_${stamp()}.json`, JSON.stringify(DHA.dataset.exporteDecisions(ancien)), 'application/json'); suite = ' Les décisions du formulaire précédent ont été enregistrées dans un fichier.'; }
+        }
+        Object.assign(T, { ds, ctl: '', el: '', st: 'todo', prio: '', q: '', page: 0, verif: null });
+        T.msg = ds.rows.length ? { k: ds.erreurs.length ? 'warn' : 'ok', t: 'Lecture terminée.' + suite } : { k: 'warn', t: 'Aucune valeur saisie trouvée pour ce formulaire sur cette période.' };
+      } catch (err) { T.msg = { k: 'err', t: 'Lecture interrompue : ' + (err && err.message ? err.message : err) }; }
+      T.busy = false; T.prog = ''; render();
+    }
+    async function dsetRelire() {
+      const T = S.dset;
+      T.busy = true; T.stop = false; T.msg = null; T.prog = 'Relecture'; render();
+      try {
+        const x = await DHA.dataset.relire(opt.api, T.ds, { stop: () => T.stop, onProgress: (t) => { T.prog = t; const e = $('#dsprog'); if (e) e.textContent = t; } });
+        T.msg = x.restent ? { k: 'warn', t: `${nf(x.restent)} lecture(s) restent en échec. Réessayer plus tard.` } : { k: 'ok', t: 'Toutes les lectures en échec ont été reprises.' };
+        Object.assign(T, { ctl: '', el: '', page: 0, verif: null });
+      } catch (err) { T.msg = { k: 'err', t: 'Relecture interrompue : ' + (err && err.message ? err.message : err) }; }
+      T.busy = false; T.prog = ''; render();
+    }
+    function dsetApplique(cells, action, o) {
+      const T = S.dset;
+      try {
+        const x = DHA.dataset.applique(T.ds, cells, action, o);
+        T.verif = null;
+        T.msg = { k: x.refus ? 'warn' : 'ok', t: `${nf(x.faits)} valeur(s) traitée(s).${x.refus ? ` ${nf(x.refus)} non traitée(s) : moins de 3 valeurs fiables autour pour calculer une médiane.` : ''} Penser à enregistrer les décisions avant de fermer la page.` };
+      } catch (err) { T.msg = { k: 'err', t: err.message }; }
+      render();
     }
 
     function drawTgt() {
@@ -1453,7 +1664,7 @@
           { label: 'Identifiant', key: 'id' }, { label: 'Constat', key: 'msg' }, { label: 'Indication', key: 'hint' }, ...(S.settings.showDecisions ? [{ label: 'Décision', get: (f) => DEC_LABEL[decOf(f)] || '' }, { label: 'Remarque', get: (f) => (S.notes[nkey(f)] || {}).t || '' }] : []), { label: 'Groupe de doublons', key: 'grpLabel' }, { label: 'Objets dans le groupe', key: 'grpSize' }, { label: 'Dépendants', get: (f) => (f.used === null || f.used === undefined ? '' : f.used) },
           { label: 'Créé le', get: (f) => exMeta(f.id).created }, { label: 'Modifié le', get: (f) => exMeta(f.id).updated },
         ].concat(S.settings.exportAuthors ? [{ label: 'Créé par', get: (f) => exMeta(f.id).cby }, { label: 'Modifié par', get: (f) => exMeta(f.id).uby }, { label: 'Propriétaire', get: (f) => exMeta(f.id).owner }] : []);
-        download(`constats_dhis2_${stamp()}.csv`, DHA.toCsv(filtered(), cols), 'text/csv;charset=utf-8');
+        download(`constats_dhis2_${formFic()}${stamp()}.csv`, DHA.toCsv(filtered(), cols), 'text/csv;charset=utf-8');
       }
       else if (a === 'stype') { S.srch.type = v; S.srch.page = 0; drawSrch(); }
       else if (a === 'spg') { S.srch.page += Number(v); drawSrch(); }
@@ -1541,22 +1752,75 @@
       else if (a === 'rexport') download('regles_audit_dhis2.json', JSON.stringify({ disabled: S.settings.disabled, allowedPrefixes: S.settings.allowedPrefixes, customRules: S.settings.customRules }, null, 2), 'application/json');
       else if (a === 'tgtpastego') await setTargets($('#tgtpaste').value, '');
       else if (a === 'fiapastego') await setFia($('#fiapaste').value, '');
-      else if (a === 'fiaclear') { S.fia.ids = []; S.fia.res = null; S.fia.viol = null; await store.set(FKEY, []); render(); }
-      else if (a === 'fiarpt') { const m = (S.snap && S.snap.meta) || {}; download(`fiabilite_elements_${stamp()}.html`, DHA.fiab.toHtml(fiaResult(), { instance: m.source || '', date: m.takenAt ? new Date(m.takenAt).toLocaleString('fr-FR') : '', evalue: S.fia.viol ? { periodes: S.fia.pe, ou: S.fia.ou } : null }), 'text/html;charset=utf-8'); }
-      else if (a === 'fiacsv') download(`fiabilite_elements_${stamp()}.csv`, DHA.fiab.toCsv({ rows: fiaFiltered() }), 'text/csv;charset=utf-8');
-      else if (a === 'fiaeval') {
-        S.fia.busy = true; S.fia.prog = 'Démarrage'; render();
+      else if (a === 'dslire') await dsetLire();
+      else if (a === 'dsrelire') await dsetRelire();
+      else if (a === 'dsrregle') {
+        const tr = t.closest('tr');
         try {
-          S.fia.viol = await DHA.fiab.evalues(opt.api, S.fia.ids, S.fia.pe, S.fia.ou, (k, n, nom) => { S.fia.prog = `Règle ${k + 1} sur ${n} : ${nom}`; }, S.snap);
-          S.fia.prog = 'Évaluation faite.'; S.fia.res = null;
-        } catch (err) { S.fia.prog = 'Évaluation interrompue : ' + (err && err.message ? err.message : err); }
-        S.fia.busy = false; render();
+          const x = DHA.dataset.appliqueRegle(S.dset.ds, Number(tr.dataset.k), tr.querySelector('.dsract').value, { motif: tr.querySelector('.dsrmot').value });
+          S.dset.verif = null;
+          S.dset.msg = { k: x.refus || x.autres ? 'warn' : 'ok', t: `${nf(x.faits)} valeur(s) traitée(s).${x.autres ? ` ${nf(x.autres)} laissées à décider car un autre contrôle les signale aussi.` : ''}${x.refus ? ` ${nf(x.refus)} sans médiane possible.` : ''} Penser à enregistrer les décisions.` };
+        } catch (err) { S.dset.msg = { k: 'err', t: err.message }; }
+        render();
+      }
+      else if (a === 'dsstop') { S.dset.stop = true; }
+      else if (a === 'dspg') { S.dset.page += Number(v); drawDset(); }
+      else if (a === 'dsbulk') dsetApplique(dsetFiltre(), $('#dsbact').value, { motif: $('#dsbmot').value });
+      else if (a === 'dsone') { const tr = t.closest('tr'); dsetApplique([S.dset.ds.cells.get(Number(tr.dataset.k))], tr.querySelector('.dsact').value, { valeur: tr.querySelector('.dsval').value, motif: tr.querySelector('.dsmot').value }); }
+      else if (a === 'dsrap' || a === 'dsrapcsv') {
+        const T = S.dset, d = T.rd = $('#dsrd').value, ote = DHA.dataset.resume(T.ds).filter((x) => !x.active && x.nKo), l = DHA.dataset.aVerifier(T.ds, { district: d, ctl: T.ctl, el: T.el }), nomf = `a_verifier_${d ? d.normalize('NFD').replace(/[^\w]+/g, '_') : 'tous_districts'}_${stamp()}`;
+        const note = [T.ctl !== '' ? 'Contrôle : ' + T.ds.ctl[T.ctl].nom + '.' : '', T.el !== '' ? 'Élément : ' + T.ds.noms[T.el] + '.' : '', ote.length ? 'Contrôles non appliqués : ' + ote.map((x) => x.nom).join(' ; ') + '.' : ''].filter(Boolean).join(' ');
+        if (a === 'dsrap') download(nomf + '.html', DHA.dataset.rapportHtml(T.ds, l, note), 'text/html;charset=utf-8'); else download(nomf + '.csv', DHA.dataset.rapportCsv(l), 'text/csv;charset=utf-8');
+      }
+      else if (a === 'dsverif') { S.dset.verif = DHA.dataset.verifie(S.dset.ds); drawDset(); }
+      else if (a === 'dsfull' || a === 'dsclean') download(`dataset_${a === 'dsfull' ? 'complet' : 'clean'}_${S.dset.ds.form}_${stamp()}.csv`, DHA.dataset.toCsv(S.dset.ds, a === 'dsfull' ? 'complet' : 'clean'), 'text/csv;charset=utf-8');
+      else if (a === 'dsjour') download(`journal_dataset_${S.dset.ds.form}_${stamp()}.csv`, DHA.dataset.journalCsv(S.dset.ds), 'text/csv;charset=utf-8');
+      else if (a === 'dsdico') download(`dictionnaire_dataset_${S.dset.ds.form}_${stamp()}.csv`, DHA.dataset.dictionnaireCsv(S.dset.ds), 'text/csv;charset=utf-8');
+      else if (a === 'dssave') download(`decisions_dataset_${S.dset.ds.form}_${stamp()}.json`, JSON.stringify(DHA.dataset.exporteDecisions(S.dset.ds)), 'application/json');
+      else if (a === 'fiaformgo') await setFiaForm(S.fia.form);
+      else if (a === 'fiaclear') { S.fia.ids = []; S.fia.res = null; S.fia.viol = null; await store.set(FKEY, []); render(); }
+      else if (a === 'fiarpt' && S.fia.audit) { const m = (S.snap && S.snap.meta) || {}; const [d, f] = fiaPeriode(); const charges = {}; Object.keys(S.fia.charges).forEach((k) => { charges[k] = S.fia.charges[k]; }); download(`audit_elements_${stamp()}.html`, DHA.synth.toHtml(fiaEnv(), d, f, { instance: m.source || '', date: m.takenAt ? new Date(m.takenAt).toLocaleString('fr-FR') : '' }, charges), 'text/html;charset=utf-8'); }
+      else if (a === 'fiacsv' && S.fia.audit) { const [d, f] = fiaPeriode(); download(`audit_elements_${stamp()}.csv`, DHA.synth.toCsv(DHA.synth.toutes(fiaEnv(), d, f)), 'text/csv;charset=utf-8'); }
+      else if (a === 'fiace') await fiaCharge(v, 'ce');
+      else if (a === 'fiacm') await fiaCharge(v, 'cm');
+      else if (a === 'fiacmcsv') { const ch = S.fia.charges[v]; if (ch && ch.centresMois) download(`centres_mois_${v}_${stamp()}.csv`, DHA.toCsv(ch.centresMois, [{ label: 'Contrôle', key: 'regle' }, { label: 'Centre', key: 'centre' }, { label: 'District', key: 'district' }, { label: 'Mois', key: 'pe' }, { label: 'Valeur', key: 'l' }, { label: 'Comparée à', key: 'r' }, { label: 'Écart', key: 'ecart' }]), 'text/csv;charset=utf-8'); }
+      else if (a === 'fiastop') { S.fia.stop = true; t.disabled = true; t.textContent = 'Arrêt après les lectures en cours…'; }
+      else if (a === 'fialance') {
+        S.fia.mode = '';
+        S.fia.busy = true; S.fia.prog = 'Démarrage'; S.fia.audit = null; S.fia.viol = null; S.fia.res = null; S.fia.charges = {}; S.fia.open = {}; S.fia.pd = ''; S.fia.pf = ''; render();
+        const say = (t) => { S.fia.prog = t; const el = box.querySelector('#fiaprog'); if (el) el.textContent = t; };
+        try {
+          const nv = DHA.aud.niveaux(S.snap);
+          S.fia.stop = false;
+          const cfg = { stop: () => S.fia.stop, debut: S.fia.debut || '202301', fin: S.fia.fin || DHA.aud.moisPrecedent(), niveaux: { formation: Number(S.fia.nf) || nv.formation, district: Number(S.fia.nd) || nv.district } };
+          const an = []; for (let y = +cfg.debut.slice(0, 4); y <= +cfg.fin.slice(0, 4); y++) an.push(y);
+          const src = S.fia.source || 'auto';
+          let apiL = opt.api, mode = 'analytics';
+          if (src === 'direct' || (src === 'auto' && await DHA.direct.analytiqueVide(opt.api, S.fia.ids, an.slice(-3)))) {
+            apiL = DHA.direct.creer(opt.api, S.snap, { formation: cfg.niveaux.formation, tous: S.fia.ids, onProgress: say }); mode = 'direct'; S.fia.mode = mode;
+            cfg.autres = DHA.fiab.refsAutres(S.snap, S.fia.ids);
+            say('Les tables analytiques sont vides : lecture directe des valeurs saisies (plus lente).');
+            render();
+          }
+          S.fia.apiLue = apiL; S.fia.mode = mode;
+          S.fia.mode = mode;
+          const audit = await DHA.aud.audite(apiL, S.snap, S.fia.ids, cfg, say);
+          S.fia.audit = audit;
+          cfg.debut = audit.cfg.debut;              // plus tard que demandé si la lecture a été interrompue
+          S.fia.audit.mode = mode;
+          say('Validité : évaluation des règles');
+          S.fia.viol = await DHA.fiab.evalues(S.fia.apiLue, S.fia.ids, cfg.debut + ':' + cfg.fin, 'LEVEL-' + cfg.niveaux.district, (k, n, nom) => say(`Validité : règle ${k + 1} sur ${n} (${nom})`), S.snap, { mois: S.fia.audit.mois, nUnites: [...S.snap.data.organisationUnits].filter((o) => o.level === cfg.niveaux.district).length });
+          S.fia.pe = cfg.debut + ':' + cfg.fin; S.fia.ou = 'LEVEL-' + cfg.niveaux.district;
+          const p = S.fia.audit.partiel;
+          S.fia.prog = 'Audit terminé' + (S.fia.mode === 'direct' ? ' (lecture directe des valeurs saisies)' : '') + (p ? '. Résultat partiel : ' + DHA.synth.libMois(p.debut) + ' à ' + DHA.synth.libMois(cfg.fin) + ' seulement (' + p.raison + ').' : '.');
+        } catch (err) { S.fia.prog = 'Audit interrompu : ' + (err && err.message ? err.message : err); }
+        S.fia.busy = false; S.fia.res = null; render();
       }
       else if (a === 'tgtclear') { S.tgt.ids = []; S.tgt.rows = null; S.tgt.msg = null; await saveTgt(); render(); }
       else if (a === 'tgtgo') { S.tab = 'dep'; S.dep.sub = 'schema'; render(); selectDep(v, false); }
       else if (a === 'frpt') {
-        const tl = S.f.rule ? `Constats ${S.f.rule} : ${((S.stats.find((s) => s.id === S.f.rule) || {}).nom) || ''}` : 'Constats de l\'audit des métadonnées DHIS2';
-        download(`constats_${S.f.rule || 'toutes_regles'}_${stamp()}.html`, buildFindingsReport(filtered(), tl, { schemas: S.f.schemas !== false }), 'text/html;charset=utf-8');
+        const tl = (S.f.rule ? `Constats ${S.f.rule} : ${((S.stats.find((s) => s.id === S.f.rule) || {}).nom) || ''}` : 'Constats de l\'audit des métadonnées DHIS2') + (S.f.form ? ' - formulaire ' + formNom(S.f.form) : '');
+        download(`constats_${formFic()}${S.f.rule || 'toutes_regles'}_${stamp()}.html`, buildFindingsReport(filtered(), tl, { schemas: S.f.schemas !== false }), 'text/html;charset=utf-8');
       }
       else if (a === 'tgtrpt') {
         download(`dependances_liste_ciblee_${stamp()}.html`, buildReport(tgtFiltered(), 'Dépendances des indicateurs de la liste'), 'text/html;charset=utf-8');
@@ -1618,7 +1882,9 @@
       if (f === 'sevsel') { S.f.sev = t.value; S.f.page = 0; if (S.f.rule && t.value && (S.stats.find((s) => s.id === S.f.rule) || {}).gravite !== t.value) S.f.rule = ''; render(); return; }
       if (f === 'rulesel') { S.f.rule = t.value; S.f.page = 0; drawFindSide(); drawFindings(); return; }
       if (f === 'tgtuse') { S.tgt.use = t.value; drawTgt(); return; }
+      if (f === 'fiasrc') { S.fia.source = t.value; return; }
       if (f === 'fiav') { S.fia.v = t.value; drawFia(); return; }
+      if (f === 'fiapd' || f === 'fiapf') { S.fia[f === 'fiapd' ? 'pd' : 'pf'] = t.value; S.fia.charges = {}; drawFia(); return; }
       if (a === 'fiafile' && t.files[0]) {
         const fr = new FileReader();
         fr.onload = () => setFia(String(fr.result), t.files[0].name);
@@ -1645,6 +1911,18 @@
         } catch (err) { S.plan.note = { k: 'err', t: err.message }; render(); }
         return;
       }
+      if (f === 'dsform') { S.dset.form = t.value; render(); return; }
+      if (a === 'dsreg') { DHA.dataset.choisitRegle(S.dset.ds, t.dataset.v, t.checked); Object.assign(S.dset, { ctl: '', el: '', page: 0, verif: null }); drawDset(); return; }
+      if (a === 'dsopt') { S.dset.ds.opt[t.dataset.v] = t.checked; DHA.dataset.signale(S.dset.ds); Object.assign(S.dset, { ctl: '', el: '', page: 0, verif: null }); drawDset(); return; }
+      if (a === 'dsnon') { S.dset.sansNon = t.checked; return; }
+      if (f === 'dsctl' || f === 'dsel' || f === 'dsst' || f === 'dsprio') { S.dset[f.slice(2)] = t.value; S.dset.page = 0; drawDset(); return; }
+      if (f === 'dsq') { S.dset.q = t.value; S.dset.page = 0; drawDset(); return; }
+      if (a === 'dsload' && t.files[0]) {
+        try { const x = DHA.dataset.importeDecisions(S.dset.ds, await readJson(t.files[0])); S.dset.verif = null; S.dset.msg = { k: x.ignores ? 'warn' : 'ok', t: `${nf(x.repris)} décision(s) reprises, ${nf(x.ignores)} ignorée(s) (valeur changée, plus signalée ou absente).` }; } catch (err) { S.dset.msg = { k: 'err', t: err.message }; }
+        render(); return;
+      }
+      if (f === 'form') { S.f.form = t.value; S.f.rule = ''; S.f.type = ''; S.f.page = 0; render(); return; }
+      if (f === 'fiaform') { S.fia.form = t.value; return; }
       if (f === 'type') { S.f.type = t.value; S.f.page = 0; drawFindings(); return; }
       if (f === 'dgrp') { S.dep.grp = t.value; S.dep.page = 0; drawDepRows(); return; }
       if (f === 'duse') { S.dep.use = t.value; S.dep.page = 0; drawDepRows(); return; }
@@ -1685,8 +1963,12 @@
       if (f === 'q') { S.f.q = e.target.value; S.f.page = 0; drawFindings(); }
       else if (f === 'tgtq') { S.tgt.q = e.target.value; drawTgt(); }
       else if (f === 'fiaq') { S.fia.q = e.target.value; drawFia(); }
-      else if (f === 'fiape') S.fia.pe = e.target.value;
-      else if (f === 'fiaou') S.fia.ou = e.target.value;
+      else if (f === 'dsdeb') S.dset.debut = e.target.value.trim();
+      else if (f === 'dsfin') S.dset.fin = e.target.value.trim();
+      else if (f === 'fiadeb') S.fia.debut = e.target.value.trim();
+      else if (f === 'fiafin') S.fia.fin = e.target.value.trim();
+      else if (f === 'fiand') S.fia.nd = e.target.value.trim();
+      else if (f === 'fianf') S.fia.nf = e.target.value.trim();
       else if (f === 'sq') { S.srch.q = e.target.value; S.srch.page = 0; drawSrch(); }
       else if (f === 'cmpa') { S.cmp.a = e.target.value; cmpSuggest('A'); }
       else if (f === 'cmpb') { S.cmp.b = e.target.value; cmpSuggest('B'); }

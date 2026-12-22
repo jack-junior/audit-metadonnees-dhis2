@@ -1,5 +1,6 @@
 const assert = require('assert');
 const DHA = require('../src/engine.js');
+require('../src/audit_elements.js');
 require('../src/fiabilite.js');
 const F = DHA.fiab;
 
@@ -47,4 +48,10 @@ assert.strictEqual(Object.keys(F.EXCEL.elements).length, 134);
 // 9. exports
 assert.ok(F.toCsv(r2).split('\n').length > 3);
 assert.ok(F.toHtml(r2, { instance: 'x', date: 'd' }).includes('Règles proposées pour DHIS2'));
+// 10. le zéro non significatif est une note commune et ne change pas le verdict d'un élément
+const rz = F.run({ data: { dataElements: [de('lYTVXhlDfJe', 'Audités', { zeroIsSignificant: false }), de('wZ5kc4iwPkg', 'ASC cas', { zeroIsSignificant: false })], validationRules: [] } }, ['wZ5kc4iwPkg'], [], null);
+assert.strictEqual(rz.communs.length, 1);
+assert.strictEqual(rz.rows[0].constats.length, 0);
+assert.strictEqual(rz.evalue, false);
+assert.ok(F.toHtml(rz, {}).includes('Audit sur les données non lancé'));
 console.log('tests fiabilite : ok');
