@@ -1,11 +1,15 @@
 {
-  "version": "0.7.0",
+  "version": "0.8.0",
   "date": "2026-12-22",
   "download": "https://github.com/jack-junior/audit-metadonnees-dhis2/releases/latest",
   "notes": [
-    "Audit des éléments : doublons, succession, disponibilité, complétude et valeurs logiques, avec un verdict par élément et un rapport",
-    "Nouvel onglet Dataset : valeurs saisies d'un formulaire, valeurs douteuses signalées, décisions et exports CSV",
-    "Filtre par formulaire et lecture directe des valeurs saisies quand les tables analytiques sont vides",
-    "Relire DHIS2 après la mise à jour"
-  ]
+    "Mise à jour d'un clic : l'extension remplace elle-même ses fichiers, puis se recharge. Le dossier est à indiquer une seule fois",
+    "L'outil s'ouvre depuis l'icône sur tout DHIS2, quelle que soit son adresse",
+    "Message clair si vous n'êtes pas connecté, si la session a expiré, si l'accès est refusé ou si la page n'est pas un DHIS2",
+    "Actualiser la page DHIS2 après la mise à jour"
+  ],
+  "paquet": {
+    "sha256": "e5c7387750b1a3e45445ca5ae1218b540aa564a36cac3b6aa42e3ef8b4338c36",
+    "taille": 159058
+  }
 }
