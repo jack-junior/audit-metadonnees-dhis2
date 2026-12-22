@@ -1,9 +1,11 @@
 {
-  "version": "0.4.0",
-  "date": "2026-12-19",
+  "version": "0.7.0",
+  "date": "2026-12-22",
   "download": "https://github.com/jack-junior/audit-metadonnees-dhis2/releases/latest",
   "notes": [
-    "Nouvel onglet Fiabilité : à partir d'une liste d'éléments de données, verdict par élément (règles de l'audit, règles de validation DHIS2, règles du dictionnaire), évaluation sur les données en lecture seule, rapport HTML et CSV",
-    "Relire DHIS2 après la mise à jour : l'onglet utilise les règles de validation de l'instantané"
+    "Audit des éléments : doublons, succession, disponibilité, complétude et valeurs logiques, avec un verdict par élément et un rapport",
+    "Nouvel onglet Dataset : valeurs saisies d'un formulaire, valeurs douteuses signalées, décisions et exports CSV",
+    "Filtre par formulaire et lecture directe des valeurs saisies quand les tables analytiques sont vides",
+    "Relire DHIS2 après la mise à jour"
   ]
 }
